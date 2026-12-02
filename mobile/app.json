@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "ParkFlow",
+    "slug": "parkflow",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.parkflow.driver"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#DCFCE7",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "package": "app.parkflow.driver"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-notifications",
+        {
+          "color": "#16A34A"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ParkFlow uses your photos to read licence plates at the entry gate.",
+          "cameraPermission": "ParkFlow uses the camera to read licence plates at the entry gate."
+        }
+      ]
+    ],
+    "scheme": "parkflow"
+  }
+}

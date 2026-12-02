@@ -1,0 +1,89 @@
+-- ParkFlow database schema (report Figure 4.1.5).
+-- Times are stored as epoch milliseconds.
+
+CREATE TABLE IF NOT EXISTS facilities (
+  id   INTEGER PRIMARY KEY,
+  name TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tariffs (
+  id              INTEGER PRIMARY KEY,
+  facility_id     INTEGER NOT NULL REFERENCES facilities(id),
+  first_hour_fee  REAL NOT NULL,
+  hourly_fee      REAL NOT NULL,
+  currency        TEXT NOT NULL DEFAULT 'TRY'
+);
+
+CREATE TABLE IF NOT EXISTS levels (
+  id                      TEXT PRIMARY KEY,           -- e.g. 'B2'
+  facility_id             INTEGER NOT NULL REFERENCES facilities(id),
+  name                    TEXT NOT NULL,
+  sort_order              INTEGER NOT NULL DEFAULT 0,
+  expected_drive_seconds  INTEGER NOT NULL DEFAULT 60 -- gate -> level, used by the matcher
+);
+
+CREATE TABLE IF NOT EXISTS cameras (
+  id         TEXT PRIMARY KEY,
+  level_id   TEXT REFERENCES levels(id),
+  kind       TEXT NOT NULL CHECK (kind IN ('entry', 'slot')),
+  source     TEXT                                         -- RTSP url or recorded video path
+);
+
+CREATE TABLE IF NOT EXISTS spaces (
+  id                 TEXT PRIMARY KEY,                -- e.g. 'B2-A3'
+  level_id           TEXT NOT NULL REFERENCES levels(id),
+  code               TEXT NOT NULL,                   -- e.g. 'A3'
+  zone               TEXT NOT NULL,                   -- e.g. 'A'
+  camera_id          TEXT REFERENCES cameras(id),
+  polygon            TEXT,                            -- JSON [[x,y],...] in the camera image
+  status             TEXT NOT NULL DEFAULT 'free' CHECK (status IN ('free', 'occupied')),
+  status_changed_at  INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS occupancy_events (
+  id           INTEGER PRIMARY KEY,
+  space_id     TEXT NOT NULL REFERENCES spaces(id),
+  status       TEXT NOT NULL,
+  confidence   REAL,
+  detected_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id             INTEGER PRIMARY KEY,
+  email          TEXT NOT NULL UNIQUE,
+  name           TEXT NOT NULL,
+  password_hash  TEXT NOT NULL,
+  role           TEXT NOT NULL DEFAULT 'driver' CHECK (role IN ('driver', 'operator')),
+  push_token     TEXT                                 -- Expo push token of the driver's phone
+);
+
+CREATE TABLE IF NOT EXISTS vehicles (
+  id       INTEGER PRIMARY KEY,
+  plate    TEXT NOT NULL UNIQUE,                      -- normalised, e.g. '34 ABC 123'
+  user_id  INTEGER REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS parking_sessions (
+  id             INTEGER PRIMARY KEY,
+  facility_id    INTEGER NOT NULL REFERENCES facilities(id),
+  vehicle_id     INTEGER REFERENCES vehicles(id),     -- NULL after KVKK anonymisation
+  space_id       TEXT REFERENCES spaces(id),
+  entry_time     INTEGER NOT NULL,
+  parked_time    INTEGER,
+  exit_time      INTEGER,
+  estimated_fee  REAL,
+  state          TEXT NOT NULL CHECK (state IN ('ENTERED', 'PARKED', 'UNCONFIRMED', 'CLOSED')),
+  anonymised     INTEGER NOT NULL DEFAULT 0
+);
+
+-- Entry gate records (plate reads) for the operator's entry/exit log.
+CREATE TABLE IF NOT EXISTS entry_events (
+  id           INTEGER PRIMARY KEY,
+  session_id   INTEGER REFERENCES parking_sessions(id),
+  plate        TEXT,                                  -- NULL after KVKK anonymisation
+  confidence   REAL,
+  detected_at  INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_state ON parking_sessions(state);
+CREATE INDEX IF NOT EXISTS idx_events_space ON occupancy_events(space_id, detected_at);

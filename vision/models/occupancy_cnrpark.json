@@ -1,0 +1,17 @@
+{
+  "samples": 18647,
+  "accuracy": 0.9877,
+  "precision_occupied": 0.9949,
+  "recall_occupied": 0.9879,
+  "f1_occupied": 0.9914,
+  "confusion": {
+    "true_free": {
+      "free": 5164,
+      "occupied": 68
+    },
+    "true_occupied": {
+      "free": 162,
+      "occupied": 13253
+    }
+  }
+}

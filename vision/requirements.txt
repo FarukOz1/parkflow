@@ -1,0 +1,11 @@
+# Exact versions that run on the development Mac (Python 3.12, Apple Silicon).
+# Install with ParkFlow-Kurulum.command, or by hand:
+#   uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
+# simulate.py, publisher.py and most tests run with the standard library alone.
+opencv-python-headless==5.1.0.95
+numpy==2.5.5
+pillow==13.0.0
+pytesseract==0.3.13   # also needs the tesseract program: brew install tesseract
+torch==2.15.0         # occupancy CNN (ml/)
+torchvision==0.29.2
+pyobjc-framework-AVFoundation==13.1; sys_platform == 'darwin'   # pick the iPhone camera by name (entry_camera.py)

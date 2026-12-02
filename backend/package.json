@@ -1,0 +1,22 @@
+{
+  "name": "parkflow-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ParkFlow REST API: levels, spaces, vehicles, parking sessions and vehicle-to-space matching",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
+    "seed": "node --disable-warning=ExperimentalWarning src/db/seed.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.js\"",
+    "eval:matching": "node --disable-warning=ExperimentalWarning eval/matching.js",
+    "eval:latency": "node --disable-warning=ExperimentalWarning eval/latency.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
+  }
+}
