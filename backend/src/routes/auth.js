@@ -1,9 +1,11 @@
+import { DEMO_USER } from '../db/seed.js';
 import { Router } from 'express';
 import { verifyPassword, issueToken, hashPassword } from '../services/auth.js';
 import { normalizePlate } from '../services/plate.js';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role });
+export const canLookup = (user) => user?.email === DEMO_USER.email && process.env.NODE_ENV !== 'production';
+const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, canLookup: canLookup(u) });
 
 export function authRouter(db) {
   const router = Router();

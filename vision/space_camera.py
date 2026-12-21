@@ -237,6 +237,105 @@ def find_signs(frame) -> list[dict]:
     return sorted(signs, key=lambda s: s["box"][0])
 
 
+def find_floor_marks(frame):
+    """Read aligned pairs of white painted characters, e.g. A3, without assuming a level."""
+    import pytesseract
+
+    height, width = frame.shape[:2]
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    mask = cv2.threshold(gray, 160, 255, cv2.THRESH_BINARY)[1]
+    contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
+    chars = sorted((x, y, w, h) for x, y, w, h in map(cv2.boundingRect, contours)
+                   if 12 <= h <= height * .1 and .35 < w / h < 1.7)
+    pairs = []
+    for i, (x, y, w, h) in enumerate(chars):
+        for j in range(i + 1, len(chars)):
+            u, v, a, b = chars[j]
+            if u > x + w + .7 * h:
+                break
+            if (abs(y-v) < .2*h and abs(h-b) < .25*h and u-x-w > -.3*h
+                    and 1.1 < (u+a-x)/h < 3.5):
+                pairs.append((x, min(y, v), u+a-x, max(y+h, v+b)-min(y, v)))
+    if not 3 <= len(pairs) <= 100:
+        return []
+    row = max(([p for p in pairs if abs(p[1]-y) < h*.65 and abs(p[3]-h) < h*.3]
+               for _, y, _, h in pairs), key=len)
+    if not 3 <= len(row) <= 20:
+        return []
+    def make_strip(box, correction):
+        x, y, w, h = box
+        patch = mask[y-3:y+h+3, x-5:x+w+5]
+        # Outer bays lean away from the centre in an overhead perspective.
+        slope = correction * (x + w/2 - width/2) / height
+        matrix = np.float32([[1, -slope, slope*(h/2+3)], [0, 1, 0]])
+        straight = cv2.warpAffine(patch, matrix, patch.shape[::-1])
+        strip = cv2.resize(255-straight, (140, 92))
+        return cv2.copyMakeBorder(strip, 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=255)
+
+    boxes = [[x, y, w, h] for x, y, w, h in row
+             if x >= 5 and y >= 3 and x+w+5 <= width and y+h+3 <= height]
+    strips = [make_strip(box, .65) for box in boxes]
+    if len(strips) < 3:
+        return []
+    data = pytesseract.image_to_data(np.vstack(strips), output_type=pytesseract.Output.DICT,
+                                    config=f"--psm 6 {SIGN_CONFIG}")
+    texts = [""] * len(strips)
+    for word, top, h in zip(data["text"], data["top"], data["height"]):
+        texts[(top + h//2) // strips[0].shape[0]] += word.strip()
+    if sum(bool(re.fullmatch(r"[A-Z][1-9]", t)) for t in texts) >= 2:
+        for i, code in enumerate(texts):
+            if not re.fullmatch(r"[A-Z][1-9]", code):
+                texts[i] = pytesseract.image_to_string(make_strip(boxes[i], .6),
+                                                       config=f"--psm 7 {SIGN_CONFIG}").strip()
+    marks = [{"space": code, "box": box} for code, box in zip(texts, boxes)
+             if re.fullmatch(r"[A-Z][1-9]", code)]
+    # Require a consistent sequence. Never fill missing codes from their neighbours.
+    if len(marks) < 3 or len({m["space"][0] for m in marks}) != 1:
+        return []
+    numbers = np.array([int(m["space"][1]) for m in marks])
+    centers = np.array([m["box"][0] + m["box"][2]/2 for m in marks])
+    steps = np.diff(numbers)
+    if not (np.all(steps > 0) or np.all(steps < 0)):
+        return []
+    pitches = np.diff(centers) / abs(steps)
+    pitch = float(np.median(pitches))
+    if pitch < np.median([m["box"][2] for m in marks]) or max(abs(pitches-pitch)) > .3*pitch:
+        return []
+    for mark in marks:
+        mark["pitch"] = pitch
+    return marks
+
+
+def _analyze_floor(frame, marks, camera):
+    """Only a read plate is evidence for a parking update on an uncalibrated floor."""
+    height, width = frame.shape[:2]
+    bays, pending = [], []
+    for mark in marks:
+        x, y, w, h = mark["box"]
+        center, pitch = x + w/2, mark["pitch"]
+        left, right = max(0, int(center-.48*pitch)), min(width, int(center+.48*pitch))
+        top, bottom = y+h, min(height, int(y+h+1.6*pitch))
+        if bottom <= top:
+            continue
+        found = read_plate_detailed(frame[top:bottom, left:right])
+        if not found:
+            continue
+        box = [[px+left, py+top] for px, py in found["box"]]
+        plate = {"plate": found["plate"], "plateBox": box}
+        code = mark["space"]
+        matches = [s for s in camera["spaces"] if s.endswith("-"+code)] if camera else []
+        if len(matches) == 1:
+            bays.append({**plate, "space": matches[0], "status": "occupied", "confidence": .95,
+                         "rect": [left, top, right-left, bottom-top]})
+        else:
+            pending.append({**plate, "spaceCode": code})
+    if not bays and not pending:
+        found = read_plate_detailed(frame)
+        if found:
+            pending.append({"plate": found["plate"], "plateBox": found["box"]})
+    return {"bays": bays, "unassigned": pending, "signs": len(marks), "floorMarks": marks}
+
+
 def _bays_from_signs(signs, frame_shape):
     H, W = frame_shape[:2]
     centers = [s["box"][0] + s["box"][2] / 2 for s in signs]
@@ -269,6 +368,10 @@ def analyze(frame, camera: dict | None = None) -> dict:
              "unassigned": [{"plate", "plateBox"}],   # plate read but no space sign around it
              "signs": n}"""
     signs = find_signs(frame)
+    if not signs:
+        marks = find_floor_marks(frame)
+        if marks:
+            return _analyze_floor(frame, marks, camera)
     if signs:
         bays = _bays_from_signs(signs, frame.shape)
         if camera:   # known camera: a sign that could not be read -> its bay from the layout
@@ -310,6 +413,11 @@ def annotate(frame, result: dict, max_width: int = 1280, quality: int = 82) -> b
     img = frame.copy()
     thick = max(2, img.shape[1] // 500)
     scale = max(0.6, img.shape[1] / 1600)
+    for mark in result.get("floorMarks", []):
+        x, y, w, h = mark["box"]
+        cv2.rectangle(img, (x-4, y-4), (x+w+4, y+h+4), (255, 210, 40), thick)
+        cv2.putText(img, mark["space"], (x, y-10), cv2.FONT_HERSHEY_SIMPLEX, scale,
+                    (255, 210, 40), thick, cv2.LINE_AA)
     for b in result["bays"]:
         x, y, w, h = b["rect"]
         color = (60, 60, 230) if b["status"] == "occupied" else (60, 190, 60)
@@ -324,7 +432,7 @@ def annotate(frame, result: dict, max_width: int = 1280, quality: int = 82) -> b
         box = np.array(u["plateBox"], np.int32)
         cv2.polylines(img, [box], True, (0, 200, 255), thick + 1)
         x, y = int(box[:, 0].min()), int(box[:, 1].min())
-        cv2.putText(img, f"{u['plate']}  (space?)", (x, max(20, y - 10)), cv2.FONT_HERSHEY_SIMPLEX, scale,
+        cv2.putText(img, f"{u['plate']}  ({u.get('spaceCode', 'space?')})", (x, max(20, y - 10)), cv2.FONT_HERSHEY_SIMPLEX, scale,
                     (0, 200, 255), thick, cv2.LINE_AA)
     if img.shape[1] > max_width:
         img = cv2.resize(img, (max_width, int(img.shape[0] * max_width / img.shape[1])), interpolation=cv2.INTER_AREA)
@@ -336,7 +444,8 @@ def public(result: dict) -> dict:
     return {
         "bays": [{"space": b["space"], "status": b["status"], "plate": b["plate"], "confidence": b["confidence"]}
                  for b in result["bays"]],
-        "unassigned": [{"plate": u["plate"]} for u in result["unassigned"]],
+        "unassigned": [{k: u[k] for k in ("plate", "spaceCode") if k in u} for u in result["unassigned"]],
+        "floorCodes": [m["space"] for m in result.get("floorMarks", [])],
         "signs": result["signs"],
     }
 

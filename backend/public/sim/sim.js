@@ -617,11 +617,12 @@ async function analyzePhoto(file) {
         <td>${b.applied ? esc(b.applied.status === 'unknown-space' ? 'no such space in this car park' : describeApplied(b.applied)) : '<span class="muted">not applied</span>'}</td></tr>`).join('');
     }
     if (r.unassigned.length) {
-      $('#photo-unassigned').innerHTML = `<div class="unassigned"><b>Plate found, but no space sign in the photo.</b>
-        <div class="muted">Choose the space (manual assignment):</div>` + r.unassigned.map((u, i) => `
+      const choices = (u) => allSpaces().filter((s) => s.status === 'free' && (!u.spaceCode || s.id.endsWith(`-${u.spaceCode}`)));
+      $('#photo-unassigned').innerHTML = '<div class="unassigned">' + r.unassigned.map((u, i) => `
+        <div class="muted">${u.spaceCode ? `Detected in ${esc(u.spaceCode)}. Confirm the level.` : 'Choose the parking space.'}</div>
         <div class="row"><b style="min-width:110px">${esc(u.plate)}</b>
-        <select id="ua-${i}">${allSpaces().filter((s) => s.status === 'free').map((s) => `<option>${s.id}</option>`).join('')}</select>
-        <button class="primary small" data-plate="${esc(u.plate)}" data-sel="ua-${i}">Assign</button>
+        <select id="ua-${i}">${choices(u).map((s) => `<option>${esc(s.id)}</option>`).join('')}</select>
+        <button class="primary small" data-plate="${esc(u.plate)}" data-sel="ua-${i}" ${choices(u).length ? '' : 'disabled'}>${choices(u).length ? 'Assign' : 'No matching free space'}</button>
         <button class="soft small" data-entry="${esc(u.plate)}">Only register entry</button></div>`).join('') + '</div>';
       $$('#photo-unassigned button[data-plate]').forEach((b) => b.addEventListener('click', async () => {
         try {

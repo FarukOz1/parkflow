@@ -8,7 +8,7 @@ import { decodeImage } from '../services/gateFeed.js';
 import { normalizePlate } from '../services/plate.js';
 import { exitByPlate, freeSpace, occupyUnknown, parkByPlate } from '../services/parking.js';
 import { applyResult } from '../services/spaceCamera.js';
-import { ISPARK_BANDS, publicTariff, validBands } from '../services/fee.js';
+import { estimateFee, ISPARK_BANDS, publicTariff, validBands } from '../services/fee.js';
 
 const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
 
@@ -37,11 +37,15 @@ export function operatorRouter(db, { notify, gate, readPlate, vision, spaceFeed 
   // Entry / exit records. ?state=CLOSED for finished sessions; default = vehicles inside.
   router.get('/sessions', (req, res) => {
     const state = req.query.state ? String(req.query.state).toUpperCase() : null;
+    const tariff = db.tariffs.forFacility(db.facilities.first().id);
+    const now = Date.now();
     res.json(db.sessions.list({ state, limit: Math.min(Number(req.query.limit) || 100, 500) }).map((s) => ({
       id: s.id, state: s.state, plate: s.plate ?? '(anonymised)',
       space: s.space_code ? `${s.level_id} · ${s.space_code}` : null,
       entryTime: iso(s.entry_time), parkedTime: iso(s.parked_time), exitTime: iso(s.exit_time),
-      estimatedFee: s.estimated_fee, source: s.entry_source, matchedBy: s.match_method,
+      estimatedFee: s.exit_time != null ? s.estimated_fee
+        : s.parked_time != null && s.space_id ? estimateFee(s.parked_time, now, tariff) : null,
+      source: s.entry_source, matchedBy: s.match_method,
     })));
   });
 

@@ -9,9 +9,9 @@ import { colors, radius, space } from '../theme';
 import PlateScanCard from '../components/PlateScanCard';
 import TariffCard from '../components/TariffCard';
 
+/** @param {{go: typeof import('../navigation').go, user: {email: string, canLookup?: boolean}, params?: unknown, onSignOut?: () => void}} props */
 export default function MyVehicleScreen({ go }) {
   const { data, error, refresh } = usePolling(api.activeSession);
-  const { data: history } = usePolling(api.history, 15000);
   const { data: tariff } = usePolling(api.tariff, 60000);
   const s = data?.session;
 
@@ -22,11 +22,11 @@ export default function MyVehicleScreen({ go }) {
 
   return (
     <ScrollView contentContainerStyle={{ padding: space(5) }}>
-      <Title sub={s ? s.plate : 'Your vehicle'}>My vehicle</Title>
+      <Title sub={s?.plate || 'Your vehicle'}>My vehicle</Title>
       <ErrorNote error={error} />
 
       {!s && data && (
-        <Card><Text style={styles.muted}>No active parking session. When your plate is read at the entrance and your car parks, the space is saved here automatically.</Text></Card>
+        <Card><Text style={styles.muted}>No active parking session for your saved plate.</Text></Card>
       )}
 
       {s && !s.space && (
@@ -76,8 +76,16 @@ export default function MyVehicleScreen({ go }) {
 
       <TariffCard tariff={s?.tariff ?? tariff} currentBand={s?.feeBand} />
 
-      <PlateScanCard />
+      <SavedVehicle />
+    </ScrollView>
+  );
+}
 
+function SavedVehicle() {
+  const { data: history } = usePolling(api.history, 15000);
+  return (
+    <>
+      <PlateScanCard />
       {history?.length ? <Text style={styles.section}>Previous sessions</Text> : null}
       {history?.map((h) => (
         <Card key={h.id} style={styles.histRow}>
@@ -88,7 +96,7 @@ export default function MyVehicleScreen({ go }) {
           <Text style={styles.histFee}>{h.estimatedFee != null ? formatMoney(h.estimatedFee) : ''}</Text>
         </Card>
       ))}
-    </ScrollView>
+    </>
   );
 }
 

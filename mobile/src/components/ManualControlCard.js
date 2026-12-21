@@ -33,11 +33,11 @@ export default function ManualControlCard({ plate, setPlate, spaceId, setSpaceId
   return (
     <Card>
       <Text style={styles.title}>Manual control</Text>
-      <Text style={styles.muted}>For a broken camera or an unreadable plate. Tap a space on the map to fill it in.</Text>
+      <Text style={styles.muted}>Enter a plate and space, or select a space in Lot.</Text>
       <View style={styles.inputs}>
-        <TextInput style={[styles.input, { flex: 3 }]} value={plate} onChangeText={setPlate} placeholder="Plate, e.g. 34 ABC 123"
+        <TextInput style={[styles.input, { flex: 3 }]} value={plate} onChangeText={setPlate} accessibilityLabel="Plate" placeholder="34 ABC 123"
           autoCapitalize="characters" autoCorrect={false} />
-        <TextInput style={[styles.input, { flex: 2 }]} value={spaceId} onChangeText={setSpaceId} placeholder="Space, e.g. B2-A3"
+        <TextInput style={[styles.input, { flex: 2 }]} value={spaceId} onChangeText={setSpaceId} accessibilityLabel="Space" placeholder="B2-A3"
           autoCapitalize="characters" autoCorrect={false} />
       </View>
       <View style={styles.buttons}>

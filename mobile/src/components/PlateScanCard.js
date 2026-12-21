@@ -12,7 +12,7 @@ import { colors, radius, space } from '../theme';
 
 // Same rule as the backend (services/plate.js): city code 01-81, 1-3 letters, 2-4 digits.
 const TR_PLATE = /^(0[1-9]|[1-7][0-9]|8[01])([A-Z]{1,3})(\d{2,4})$/;
-function checkPlate(raw) {
+export function checkPlate(raw) {
   const compact = String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const m = TR_PLATE.exec(compact);
   if (m) return { plate: `${m[1]} ${m[2]} ${m[3]}` };

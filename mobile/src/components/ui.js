@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, radius, space } from '../theme';
 
+/** @param {{style?: import('react-native').StyleProp<import('react-native').ViewStyle>, children: import('react').ReactNode}} props */
 export function Card({ style, children }) {
   return <View style={[styles.card, style]}>{children}</View>;
 }
@@ -14,7 +15,7 @@ export function Title({ children, sub }) {
   );
 }
 
-export function Button({ label, onPress, kind = 'primary', disabled }) {
+export function Button({ label, onPress, kind = 'primary', disabled = false }) {
   const primary = kind === 'primary';
   return (
     <Pressable

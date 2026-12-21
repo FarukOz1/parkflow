@@ -17,6 +17,7 @@ let token = null;
 
 export const setToken = (t) => { token = t; };
 
+/** @param {string} path @param {{method?: string, body?: unknown}} [options] */
 async function request(path, { method = 'GET', body } = {}) {
   const res = await fetch(BASE_URL + path, {
     method,
@@ -36,6 +37,8 @@ export const api = {
   levels: () => request('/levels'),
   tariff: () => request('/levels/tariff'),
   spaces: (levelId) => request(`/levels/${levelId}/spaces`),
+  /** @param {string} plate */
+  lookupSession: (plate) => request('/sessions/lookup', { method: 'POST', body: { plate } }),
   activeSession: () => request('/sessions/active'),
   history: () => request('/sessions/history'),
   confirm: (sessionId, spaceId) => request(`/sessions/${sessionId}/confirm`, { method: 'POST', body: { spaceId } }),

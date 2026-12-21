@@ -166,6 +166,39 @@ def _rectify(gray, rect, out_h=80, band=0.11):
     return cv2.copyMakeBorder(crop, 12, 12, 12, 12, cv2.BORDER_CONSTANT, value=255)
 
 
+def _read_banded_plate(frame, gray, config):
+    """Find white panels beside a TR band, even when the car body hides the plate outline."""
+    import cv2
+    import pytesseract
+
+    # Look for a narrow blue band immediately left of a bright text panel.
+    # This avoids sending every small rectangle in a wide scene to OCR.
+    blue = cv2.inRange(cv2.cvtColor(frame, cv2.COLOR_BGR2HSV), (95, 80, 40), (135, 255, 255))
+    panels = []
+    for threshold in (185, 160):
+        mask = cv2.threshold(gray, threshold, 255, cv2.THRESH_BINARY)[1]
+        for contour in cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]:
+            x, y, w, h = cv2.boundingRect(contour)
+            if not (12 <= h and 3 <= w / h <= 6 and w >= 48):
+                continue
+            left = max(0, x - round(w * 0.13))
+            band = blue[y:y+h, left:x]
+            if band.size and cv2.countNonZero(band) > 0.45 * band.size:
+                panels.append((x, y, w, h, left))
+    for x, y, w, h, left in sorted(panels, key=lambda p: -p[2])[:4]:
+        crop = cv2.resize(gray[y:y+h, x:x+w], (round(w * 80 / h), 80), interpolation=cv2.INTER_CUBIC)
+        binary = cv2.threshold(crop, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+        reads = []
+        for patch in (crop, binary):
+            strip = cv2.copyMakeBorder(patch, 12, 12, 12, 12, cv2.BORDER_CONSTANT, value=255)
+            raw = pytesseract.image_to_string(strip, config=config).strip()
+            reads.append(normalize_plate(raw))
+        if reads[0] and reads[0] == reads[1]:
+            box = [[left, y], [x+w, y], [x+w, y+h], [left, y+h]]
+            return {"plate": reads[0], "box": box, "raw_text": raw, "strip": strip, "votes": 2}
+    return None
+
+
 def read_plate_detailed(frame) -> dict | None:
     """Like read_plate, but also returns where the plate is:
     {"plate": "34 ABC 123", "box": [[x, y], ... 4 corners]} or None."""
@@ -176,6 +209,9 @@ def read_plate_detailed(frame) -> dict | None:
         return None
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     config = "--psm 7 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPRSTUVYZ0123456789"
+    banded = _read_banded_plate(frame, gray, config)
+    if banded:
+        return banded
     for rect in _candidates(gray):
         # Read the same plate with 3 different left cuts and take the majority.
         # Two cuts usually agree; a single cut that lost a character (e.g. the

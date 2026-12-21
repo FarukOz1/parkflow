@@ -1,4 +1,6 @@
 // Driver's own parking sessions (FR6, FR7, FR9) and the one-tap confirmation (WP4).
+import { canLookup } from './auth.js';
+import { normalizePlate } from '../services/plate.js';
 import { Router } from 'express';
 import { requireUser } from '../services/auth.js';
 import { feeDetails, publicTariff } from '../services/fee.js';
@@ -8,7 +10,23 @@ export function sessionsRouter(db) {
   router.use(requireUser);
 
   router.get('/active', (req, res) => {
-    const s = db.sessions.activeForUser(req.userId);
+    return sendActive(res, db.sessions.activeForUser(req.userId));
+  });
+
+  // Demo lookup never claims the vehicle or grants access to previous visits.
+  router.post('/lookup', (req, res) => {
+    const user = db.users.get(req.userId);
+    if (!canLookup(user)) {
+      return res.status(403).json({ error: 'Plate lookup is only available in the demo.' });
+    }
+    const raw = req.body?.plate;
+    const plate = typeof raw === 'string' && /^[0-9]{2}[A-Z]{1,3}[0-9]{2,4}$/i.test(raw.replace(/[ -]/g, ''))
+      ? normalizePlate(raw) : null;
+    if (!plate) return res.status(422).json({ error: 'Enter a valid Turkish plate.' });
+    return sendActive(res, db.sessions.activeForUser(req.userId, plate));
+  });
+
+  function sendActive(res, s) {
     if (!s) return res.json({ session: null });
     const tariff = db.tariffs.forFacility(s.facility_id);
     const now = Date.now();
@@ -32,7 +50,7 @@ export function sessionsRouter(db) {
         tariff: publicTariff(tariff),
       },
     });
-  });
+  }
 
   router.get('/history', (req, res) => {
     res.json(db.sessions.historyForUser(req.userId).map((s) => ({

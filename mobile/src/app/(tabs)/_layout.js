@@ -1,5 +1,7 @@
 // Driver tabs (Figure 4.1.6). Every core task is at most three taps away (NFR3).
 import { useEffect } from 'react';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import DemoScreen from '../../screens/DemoScreen';
 import { Text } from 'react-native';
 import { Redirect, Tabs, router } from 'expo-router';
 import { useAuth } from '../../auth';
@@ -20,16 +22,25 @@ const label = (text) => function TabLabel({ color, focused }) {
 const tab = (title, glyph) => ({ title, tabBarIcon: icon(glyph), tabBarLabel: label(title) });
 
 export default function TabLayout() {
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
+  const demo = user?.canLookup ?? (user?.email === 'demo@parkflow.app');
 
   useEffect(() => {
-    if (user?.role !== 'driver') return undefined;
+    if (demo || user?.role !== 'driver') return undefined;
     registerForPush().then((r) => r.skipped && console.log('[push] skipped:', r.skipped));
     return onNotificationTap(() => router.navigate('/vehicle'));
-  }, [user]);
+  }, [user, demo]);
 
   if (!user) return <Redirect href="/login" />;
   if (user.role === 'operator') return <Redirect href="/operator" />;
+
+  if (demo) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
+        <DemoScreen onSignOut={() => { signOut(); router.replace('/login'); }} />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <Tabs screenOptions={{

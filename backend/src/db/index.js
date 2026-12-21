@@ -168,14 +168,16 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
         WHERE ps.space_id = ? AND ps.state IN ('PARKED', 'UNCONFIRMED')`, spaceId),
       close: (id, at, fee) =>
         run("UPDATE parking_sessions SET state = 'CLOSED', exit_time = ?, estimated_fee = ? WHERE id = ?", at, fee, id),
-      activeForUser: (userId) => one(`
+      activeForUser: (userId, uploadedPlate = null) => one(`
         SELECT ps.*, v.plate, s.code AS space_code, s.zone, s.level_id, l.name AS level_name
         FROM parking_sessions ps
         JOIN vehicles v ON v.id = ps.vehicle_id
         LEFT JOIN spaces s ON s.id = ps.space_id
         LEFT JOIN levels l ON l.id = s.level_id
-        WHERE v.user_id = ? AND ps.state != 'CLOSED'
-        ORDER BY ps.entry_time DESC LIMIT 1`, userId),
+        WHERE ps.state != 'CLOSED'
+          AND (v.user_id = ? OR (v.user_id IS NULL AND ps.entry_source = 'upload' AND v.plate = ?))
+          AND (? IS NULL OR v.plate = ?)
+        ORDER BY ps.entry_time DESC LIMIT 1`, userId, uploadedPlate, uploadedPlate, uploadedPlate),
       historyForUser: (userId, limit = 20) => all(`
         SELECT ps.*, v.plate, s.code AS space_code, s.level_id, l.name AS level_name
         FROM parking_sessions ps

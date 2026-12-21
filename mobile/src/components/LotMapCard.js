@@ -15,7 +15,7 @@ export default function LotMapCard({ map, onPick, selected }) {
   return (
     <Card>
       <View style={styles.header}>
-        <Text style={styles.title}>Where is which car</Text>
+        <Text style={styles.title}>Parking map</Text>
         <View style={styles.chips}>
           {map.map((l) => (
             <Pressable key={l.id} onPress={() => setLevelId(l.id)} style={[styles.chip, l.id === level.id && styles.chipOn]}>
@@ -31,13 +31,13 @@ export default function LotMapCard({ map, onPick, selected }) {
               style={[styles.slot, s.status === 'free' ? styles.free : s.plate ? styles.linked : styles.occupied,
                 selected === s.id && styles.selected]}>
               <Text style={styles.code}>{s.code}</Text>
-              <Text style={styles.plate} numberOfLines={1}>{s.status === 'free' ? 'free' : s.plate ?? 'car ?'}</Text>
+              <Text style={styles.plate}>{s.status === 'free' ? 'free' : s.plate ?? 'occupied'}</Text>
               {s.matchedBy ? <Text style={styles.how}>{HOW[s.matchedBy] ?? s.matchedBy}</Text> : null}
             </Pressable>
           ))}
         </View>
       ))}
-      <Text style={styles.legend}>Green: free · dark green: plate known · grey: occupied, car not identified yet</Text>
+      <Text style={styles.legend}>Tap a space to open manual controls.</Text>
     </Card>
   );
 }
@@ -49,14 +49,14 @@ const styles = StyleSheet.create({
   chip: { paddingVertical: space(1.5), paddingHorizontal: space(3), borderRadius: 999, backgroundColor: colors.bg },
   chipOn: { backgroundColor: colors.green },
   chipText: { fontWeight: '600', color: colors.text, fontSize: 13 },
-  grid: { flexDirection: 'row', gap: space(1.5), marginBottom: space(2) },
-  slot: { flex: 1, minHeight: 66, borderRadius: radius.sm, paddingVertical: space(1.5), paddingHorizontal: 2, alignItems: 'center', justifyContent: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space(1.5), marginBottom: space(2) },
+  slot: { flexBasis: '29%', flexGrow: 1, minHeight: 66, borderRadius: radius.sm, paddingVertical: space(1.5), paddingHorizontal: 2, alignItems: 'center', justifyContent: 'center' },
   free: { backgroundColor: colors.greenSoft, borderWidth: 1.5, borderColor: colors.green },
   occupied: { backgroundColor: colors.occupied },
   linked: { backgroundColor: '#BBE5C8' },
   selected: { borderWidth: 2.5, borderColor: colors.text },
   code: { fontWeight: '800', color: colors.text },
-  plate: { fontSize: 10.5, fontWeight: '700', color: colors.text },
+  plate: { textAlign: 'center', fontSize: 12, fontWeight: '700', color: colors.text },
   how: { fontSize: 9.5, color: colors.muted },
   legend: { color: colors.muted, fontSize: 12, marginTop: space(1) },
 });

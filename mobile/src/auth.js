@@ -3,12 +3,15 @@
 import { createContext, useContext, useMemo, useState } from 'react';
 import { setToken } from './api/client';
 
-const AuthContext = createContext(null);
+/** @typedef {{id:number, name:string, email:string, role:string, canLookup?:boolean}} User */
+/** @typedef {{user: User | null, signIn: (token:string, user:User) => void, signOut: () => void}} Auth */
+const AuthContext = createContext(/** @type {Auth | null} */ (null));
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(/** @type {User | null} */ (null));
   const value = useMemo(() => ({
     user,
+    /** @param {string} token @param {User} u */
     signIn(token, u) {
       setToken(token);
       setUser(u);
@@ -21,4 +24,8 @@ export function AuthProvider({ children }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-export const useAuth = () => useContext(AuthContext);
+export function useAuth() {
+  const auth = useContext(AuthContext);
+  if (!auth) throw new Error('useAuth requires AuthProvider');
+  return auth;
+}

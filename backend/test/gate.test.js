@@ -120,3 +120,34 @@ test('live gate camera preview: newest frame only, operator-only, expires', asyn
   const driver = (await call('POST', '/auth/login', { body: DEMO_USER })).body.token;
   assert.equal((await call('GET', '/operator/gate/live', { token: driver })).status, 403);
 });
+
+test('demo lookup follows an uploaded entry through parking and exit without changing ownership', async () => {
+  const token = (await call('POST', '/auth/login', { body: DEMO_USER })).body.token;
+  const lookup = (plate, auth = token) => call('POST', '/sessions/lookup', { token: auth, body: { plate } });
+  const plate = '34 PG 9000';
+  const entry = await call('POST', '/operator/entry-photo', { token: opToken, body: { image: img('plate:' + plate) } });
+  assert.equal(entry.status, 201);
+  assert.equal((await lookup(plate, opToken)).status, 403);
+  assert.equal((await lookup('82 PG 9000')).status, 422);
+  assert.equal((await lookup('34 PG 9001')).body.session, null);
+  const waiting = (await lookup('34pg9000')).body.session;
+  assert.equal(waiting.id, entry.body.sessionId);
+  assert.equal(waiting.estimatedFee, null);
+  assert.equal(waiting.space, null);
+  await call('POST', '/operator/manual/park', { token: opToken, body: { plate, spaceId: 'B2-A3' } });
+  const parked = (await lookup(plate)).body.session;
+  assert.equal(parked.id, waiting.id);
+  assert.equal(parked.space.id, 'B2-A3');
+  assert.equal(parked.estimatedFee, 70);
+  const inside = (await call('GET', '/operator/sessions', { token: opToken })).body;
+  assert.equal(inside.find(v => v.id === parked.id).estimatedFee, parked.estimatedFee);
+  assert.equal(db.vehicles.byPlate(plate).user_id, null);
+  assert.equal((await call('GET', '/me', { token })).body.vehicles[0].plate, DEMO_USER.plate);
+  await call('POST', '/operator/manual/exit', { token: opToken, body: { plate } });
+  assert.equal((await lookup(plate)).body.session, null);
+
+  const other = '06 ZA 321';
+  await call('POST', '/operator/entry-photo', { token: opToken, body: { image: img('plate:' + other) } });
+  db.vehicles.claim(other, db.users.byEmail(DEMO_OPERATOR.email).id);
+  assert.equal((await lookup(other)).body.session, null);
+});
