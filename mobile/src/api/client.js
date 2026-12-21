@@ -34,6 +34,7 @@ async function request(path, { method = 'GET', body } = {}) {
 export const api = {
   login: (email, password) => request('/auth/login', { method: 'POST', body: { email, password } }),
   levels: () => request('/levels'),
+  tariff: () => request('/levels/tariff'),
   spaces: (levelId) => request(`/levels/${levelId}/spaces`),
   activeSession: () => request('/sessions/active'),
   history: () => request('/sessions/history'),
@@ -50,5 +51,15 @@ export const api = {
     gate: () => request('/operator/gate'),
     gateLive: () => request('/operator/gate/live'),
     entryPhoto: (image) => request('/operator/entry-photo', { method: 'POST', body: { image } }),
+    // space cameras: which plate is in which space
+    map: () => request('/operator/map'),
+    spaceFeed: () => request('/operator/space-feed'),
+    spacePhoto: (image, cameraId) => request('/operator/space-photo', { method: 'POST', body: { image, cameraId } }),
+    // manual system (logged in the operator_actions table)
+    manualEntry: (plate) => request('/operator/manual/entry', { method: 'POST', body: { plate } }),
+    manualPark: (plate, spaceId) => request('/operator/manual/park', { method: 'POST', body: { plate, spaceId } }),
+    manualExit: (plate) => request('/operator/manual/exit', { method: 'POST', body: { plate } }),
+    manualSpace: (spaceId, status) => request('/operator/manual/space', { method: 'POST', body: { spaceId, status } }),
+    actions: () => request('/operator/actions?limit=15'),
   },
 };

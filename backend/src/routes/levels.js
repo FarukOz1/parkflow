@@ -1,5 +1,6 @@
 // Levels and spaces for the Home, Availability and Map screens (FR4, FR5).
 import { Router } from 'express';
+import { publicTariff } from '../services/fee.js';
 
 export function levelsRouter(db) {
   const router = Router();
@@ -12,6 +13,9 @@ export function levelsRouter(db) {
       freeSpaces: l.free_spaces ?? 0,
     })));
   });
+
+  // Public tariff for the apps (no login needed, like the sign at the entrance).
+  router.get('/tariff', (_req, res) => res.json(publicTariff(db.tariffs.forFacility(db.facilities.first().id))));
 
   router.get('/:id/spaces', (req, res) => {
     const level = db.levels.get(req.params.id);

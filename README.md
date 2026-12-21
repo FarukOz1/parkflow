@@ -8,10 +8,80 @@ eğitim ve ölçüm için kod hazır, veri bekleniyor.
 
 ```
 parkflow/
-├── vision/     Python – doluluk CNN'i (ml/), plaka okuma, olay gönderici, simülatör, sentetik veri
-├── backend/    Node.js + Express – REST API, SQLite, eşleştirme, ücret, operatör API, push, KVKK, eval/
+├── vision/     Python – doluluk CNN'i (ml/), plaka okuma, park yeri kamerası (tabela + plaka), simülatör, sentetik veri
+├── backend/    Node.js + Express – REST API, SQLite, eşleştirme, ücret, operatör + manuel API, push, KVKK, eval/
+│               public/sim/ – simülasyon ve kontrol merkezi sayfası (localhost:3000/sim)
 └── mobile/     React Native + Expo Router – sürücü sekmeleri, kayıt, push, operatör paneli
 ```
+
+## Simülasyon, park yeri kameraları, manuel sistem, veritabanı (Aralık 2026)
+
+**`ParkFlow-Simulasyon.command`** → tarayıcıda **http://localhost:3000/sim** açılır (backend'in sunduğu tek
+sayfa, ayrıca kurulum yok). Dört sekme:
+
+| Sekme | Ne yapar |
+|---|---|
+| **Simulation** | Animasyonlu otopark (B1, B2). Araç gelir → giriş kamerası resmi çizilir ve **gerçek plaka okuyucu** okur → araç park eder → **park yeri kamerası** resmi çizilir, tabeladan **park yeri** (`B2-A3`), arabadan **plaka** okunur → sistem aracı yere bağlar. Haritadaki renkler/plakalar veritabanından gelir (✓ doğru, ≈ 1 karakter farklı, kırmızı yanlış). "Scan all cameras", "Auto traffic", "Reset demo". |
+| **Photo recognition** | Dışarıdan herhangi bir fotoğraf yükle: tabelalar ve plakalar bulunur, otopark güncellenir. Tabelası olmayan fotoğraftaki plaka "unassigned" olarak listelenir, operatör yerini seçer. Örnek resim indirme butonları var. |
+| **Manual control** | Giriş, park yeri atama/düzeltme, çıkış (ücretle), yer durumu (dolu/boş). Her işlem operatör adıyla `operator_actions` tablosuna yazılır. Canlı harita + operatör kaydı. |
+| **Database** | SQLite veritabanındaki tüm tablolar, satır sayıları ve son satırlar (şifre/push token gösterilmez). |
+
+Mobil uygulamanın **operatör paneli** de aynı verileri gösterir: *Space cameras* kartı (son kamera resmi,
+fotoğraf yükleme, yeri okunamayan plakayı tek dokunuşla atama), *Where is which car* haritası (her yerde
+hangi plaka var, nasıl bulundu: camera / manual / time guess) ve *Manual control* kartı. Sürücü, aracının
+yerini kendi ekranında görür.
+
+**Nasıl çalışıyor** (`vision/space_camera.py`): her kat sırasına bir "park yeri kamerası" (`cam-B2-A` …).
+Resimde mavi park yeri tabelaları bulunur ve OCR ile okunur (`B2-A3`); her tabelanın altı o yerin alanıdır;
+o alanda plaka okunur (giriş kapısıyla aynı okuyucu); plaka yoksa kenar yoğunluğuna göre dolu/boş.
+Backend (`services/parking.js`) okunan plakayı içerideki araçlarla karşılaştırır: birebir aynıysa o araç;
+**1 karakter farklı tek bir araç varsa o araç** (OCR 0/6, 3/5, U/V karıştırır); biri kayıtlı sürücünün plakasıysa
+ziyaret sürücüye verilir; hiç yoksa araç kapıda kaçırılmıştır, ziyaret şimdi açılır. Zaman tahminiyle yanlış
+eşleşmiş başka bir araç varsa düzeltilir. Python süreci (`vision/vision_worker.py`) backend tarafından bir kere
+başlatılır ve açık kalır (her resim ~0,3–1 sn).
+
+**Sonuç (O3):** Sadece zamanla eşleştirme %68 (normal trafik) idi. Park yeri kameralarıyla:
+
+```bash
+cd backend && npm run eval:matching -- --cameras space                  # %5 OCR hatası: %100 / %100 / %100
+cd backend && npm run eval:matching -- --cameras space --ocr-error 0.15 # %15 OCR hatası: %98,6 / %98,3 / %93,3
+cd vision  && .venv/bin/python eval_space_camera.py --frames 40          # tabela %100, dolu/boş %100, plaka %95
+```
+
+Bunlar **sentetik** sonuçlar (çizilmiş kamera resimleri). Gerçek kapalı otopark fotoğraflarıyla tekrar ölçülmeli;
+gerçek otoparkta tabelalar farklı renk/yazıysa `find_signs` içindeki renk aralığı ayarlanmalı ya da kamera
+seçilerek (yer düzeni bilinen kamera) tabelasız da çalışır.
+
+**Veritabanı:** SQLite (`node:sqlite`, ayrıca kurulum gerekmez). Dosya `backend/parkflow.db`, ilk açılışta
+şemadan (`backend/src/db/schema.sql`) oluşturulur ve demo otoparkla doldurulur. Yeni tablolar: `space_reads`
+(park yeri kamerası okumaları), `operator_actions` (manuel işlemler); `parking_sessions`'a `entry_source` ve
+`match_method` eklendi (eski veritabanları otomatik güncellenir). Tüm SQL tek dosyada (`db/index.js`), PostgreSQL'e
+geçiş sadece bu dosyayı değiştirir.
+
+Yeni API'ler: `POST /api/events/occupancy` artık `plate` da alır; `GET /api/operator/map`,
+`POST /api/operator/space-photo`, `POST /api/operator/manual/{entry,park,exit,space}`, `GET /api/operator/actions`,
+`GET /api/operator/db`; simülasyon için `/api/sim/{state,gate,park,leave,scan,reset,db}` (cihaz anahtarıyla).
+
+### Ücretlendirme (İSPARK tarifesi)
+
+Ücret **araç park yerine girdiği anda** başlar (park yeri kamerasının aracı gördüğü an, `parked_time`); kapıdan
+girip yer aramak ücretsizdir. Hiç park etmeden çıkan araç giriş saatinden ücretlendirilir. Park yeri düzeltilirse
+(manuel ya da kamera) saat yeniden başlamaz. Varsayılan tarife İSPARK kademeleri (`backend/src/services/fee.js`):
+
+| Süre | Ücret |
+|---|---|
+| 2 saate kadar | ₺70 |
+| 2–4 saat | ₺90 |
+| 4–8 saat | ₺110 |
+| 8–12 saat | ₺140 |
+| Tam gün (12–24 saat) | ₺200 |
+
+24 saatten uzun kalışta her tam gün ₺200, kalan süre yine kademelerden (en fazla ₺200). Sürücü *My vehicle*
+ekranında park saatini, park süresini, şu anki ücreti, bir sonraki kademeyi ("₺110 olur, 20:57'de") ve tarife
+tablosunu (bulunduğu kademe işaretli) görür; ana sayfada da şu ana kadarki ücret yazar. Tarife veritabanında
+(`tariffs.bands`) tutulur; operatör `PUT /api/operator/tariff` ile `{"bands":[{"upToMinutes":120,"fee":70},…]}`
+gönderip değiştirebilir (`{"bands":"ispark"}` varsayılana döner). Eski veritabanları açılışta otomatik İSPARK
+tarifesine geçer. Not: sistemde araç tipi (otomobil/minibüs/motosiklet) yok, tek tarife uygulanır.
 
 ## Yeni bir bilgisayarda kurulum (macOS)
 
@@ -155,7 +225,8 @@ cd backend && npm run eval:latency      # O4: durum değişikliği -> uygulama g
 | O1 doluluk – sentetik otopark | – | CNN %100, baseline %74,3 | sentetik | Sadece kod testi |
 | O1 doluluk – video akışı | – | 12/12 değişiklik, 0 yanlış alarm, 2,5 sn gecikme | **sentetik** | Gecikme smoothing'den |
 | O2 plaka | ≥ %85 | %95 (10/200 hata, 9'u format kontrolünü geçti) | **sentetik** | Gerçek TR plaka fontu farklı. Canlı iPhone testinde eğik plaka (34 GG 2259) önce yanlış okundu, düzeltildi ve test eklendi |
-| O3 eşleştirme | ≥ %85 | **Karşılanmıyor**: sakin %75, normal %68, yoğun %37 | simülasyon | Aşağıya bakın |
+| O3 eşleştirme (sadece zaman) | ≥ %85 | **Karşılanmıyor**: sakin %75, normal %68, yoğun %37 | simülasyon | Aşağıya bakın |
+| O3 eşleştirme (park yeri kameraları) | ≥ %85 | **%100** (%5 OCR hatası), %93–99 (%15 OCR hatası) | simülasyon | Plaka + tabela okunur, kapıyla çapraz kontrol |
 | O4 gecikme | ≤ 5 sn | en kötü 4,0 sn (backend p95 < 2 ms + 4 sn polling) | in-memory API | ✓ |
 | O5 kullanılabilirlik | ≥ %80 | – | ≥ 10 gönüllü | İnsanla yapılmalı |
 
@@ -169,8 +240,8 @@ sınırlar. Ekip kararı gerekiyor.
 ## Testler
 
 ```bash
-cd backend && npm test                                   # 25 test: ücret, plaka, eşleştirme, auth, API, kayıt, push, operatör, KVKK, giriş kamerası (canlı dahil), plaka okutma
-cd vision && .venv/bin/python -m unittest discover -s tests -t .  # 13 test: plaka, pozisyon düzeltme, oylama, smoothing, giriş kapısı, eğik plaka
+cd backend && npm test                                   # 36 test (park yeri kamerası, manuel sistem, simülasyon, veritabanı görünümü dahil): ücret, plaka, eşleştirme, auth, API, kayıt, push, operatör, KVKK, giriş kamerası (canlı dahil), plaka okutma
+cd vision && .venv/bin/python -m unittest discover -s tests -t .  # 17 test (park yeri kamerası dahil): plaka, pozisyon düzeltme, oylama, smoothing, giriş kapısı, eğik plaka
 ```
 
 ## Rapordaki gereksinimlerin durumu
@@ -179,7 +250,9 @@ cd vision && .venv/bin/python -m unittest discover -s tests -t .  # 13 test: pla
 |---|---|---|
 | FR1 Doluluk | CNN (ParkNet, 48K parametre) CNRPark-EXT ile eğitildi (`models/occupancy_cnrpark.pt`), test %99,0; OpenCV baseline + smoothing | `vision/ml/`, `vision/classifier.py` |
 | FR2 Plaka | OpenCV aday bulma + düzeltme + Tesseract + TR format/pozisyon düzeltme; giriş kamerası programı araç başına tek giriş olayı gönderir (oylama, 120 sn tekrar engeli) | `vision/plate_reader.py`, `vision/entry_camera.py` |
-| FR3 Eşleştirme | Zaman tabanlı; belirsizse UNCONFIRMED. **O3 hedefi tutmuyor** (yukarı bakın) | `backend/src/services/matcher.js` |
+| FR3 Eşleştirme | Park yeri kamerası plakayı + yeri okur → doğrudan bağlantı (O3 %100 simülasyonda); kamera plakayı okuyamazsa zaman tabanlı tahmin, belirsizse UNCONFIRMED | `services/parking.js`, `vision/space_camera.py`, `matcher.js` |
+| Manuel sistem | Giriş, park yeri atama/düzeltme, çıkış, yer durumu; kayıt `operator_actions` | `routes/operator.js`, `/sim` Manual sekmesi, `ManualControlCard.js` |
+| Simülasyon | Animasyonlu otopark; kamera resimleri çizilir, gerçek okuyucu okur | `backend/public/sim/`, `routes/sim.js` |
 | FR4–FR7, FR9 | Çalışıyor | `mobile/src/screens/` |
 | FR8 Bildirim | Expo push kodu hazır; EAS projectId + development build gerekli | `mobile/src/push.js` |
 | FR10 Operatör | Canlı durum, giriş kamerası kartı (fotoğraf yükleme), araç kayıtları, kamera olayları; API'de kat/yer/tarife yönetimi | `OperatorScreen.js`, `routes/operator.js` |
@@ -191,8 +264,8 @@ cd vision && .venv/bin/python -m unittest discover -s tests -t .  # 13 test: pla
 
 1. **Veri:** CNRPark-EXT ile eğitildi. CNRPark açık otopark; **kapalı otoparkta** (bizim senaryo: düşük ışık, kolonlar) doğruluk düşebilir. Kendi kapalı otopark görüntülerinizi `empty/` ve `occupied/` olarak etiketleyip `--init models/occupancy_cnrpark.pt` ile ince ayar yapın ve ölçün. İkinci doğrulama için PKLot (4,9 GB).
 2. **Plaka verisi:** Giriş kapısı açısından Türk plakası fotoğrafları toplayıp `labels.tsv` yazın ve `eval_plates.py` ile ölçün. Sonuç yetmezse YOLO + LPRNet'e geçin (§3.4).
-3. **O3 kararı:** Rampa sayacı/kamera eklemeyi ya da şerit takibini seçin. "Hayır, başka yerdeyim" seçeneği (haritadan yer seçme) de eklenmeli: şu an sürücü yanlış önerilen yeri sadece onaylayabiliyor.
-4. **SQL / Firebase kararı:** Şu an SQLite. Raporun ER modeli ilişkisel olduğu için PostgreSQL'e geçiş en doğal yol; sadece `db/index.js` değişir.
+3. **O3:** Park yeri kameraları (plaka + tabela) eklendi, simülasyonda hedefi geçiyor. Gerçek fotoğraflarla ölçün. Operatör yanlış yeri Manual control'den düzeltebiliyor; sürücü tarafında "Hayır, başka yerdeyim" (haritadan yer seçme) hâlâ eklenebilir.
+4. **Veritabanı:** SQLite kullanılıyor (kurulum gerektirmez, `/sim` → Database sekmesinde görünür). Sunucuya taşınırsa PostgreSQL'e geçiş sadece `db/index.js`'i değiştirir.
 5. **Push:** `eas init` + development build (yukarıda).
 6. **Kullanılabilirlik testi (O5):** ≥ 10 gönüllü, görev tabanlı test + kısa anket.
 7. **Oturum kalıcılığı:** Token şimdilik bellekte, uygulama yeniden açılınca tekrar giriş gerekiyor. `expo-secure-store` ile saklanmalı.

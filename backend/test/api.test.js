@@ -60,7 +60,11 @@ test('end-to-end: enter, park, my vehicle, leave', async () => {
   const { session } = await getJson('/sessions/active');
   assert.equal(session.space.code, 'A3');
   assert.equal(session.space.levelId, 'B2');
-  assert.equal(session.estimatedFee, 60);
+  assert.equal(session.estimatedFee, 70);                 // İSPARK: up to 2 h = ₺70
+  assert.equal(session.feeBand, 'up to 2 h');
+  assert.equal(session.nextFee, 90);
+  assert.ok(session.parkedTime);
+  assert.equal(session.tariff.bands.length, 5);
 
   const map = await getJson('/levels/B2/spaces');
   assert.equal(map.spaces.find((s) => s.id === 'B2-A3').status, 'occupied');

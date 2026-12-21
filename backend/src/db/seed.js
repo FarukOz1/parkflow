@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { hashPassword } from '../services/auth.js';
+import { ISPARK_BANDS } from '../services/fee.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CONFIG_DIR = join(here, '../../../vision/config');
@@ -17,7 +18,9 @@ export function seed(db, { configDir = CONFIG_DIR, randomOccupancy = true } = {}
   sql.exec('BEGIN');
   try {
     sql.prepare("INSERT INTO facilities (id, name) VALUES (1, 'ParkFlow Demo AVM')").run();
-    sql.prepare('INSERT INTO tariffs (facility_id, first_hour_fee, hourly_fee, currency) VALUES (1, 60, 40, ?)').run('TRY');
+    // İSPARK band tariff (services/fee.js); first_hour/hourly only used if the bands are switched off
+    sql.prepare('INSERT INTO tariffs (facility_id, first_hour_fee, hourly_fee, currency, bands) VALUES (1, 70, 20, ?, ?)')
+      .run('TRY', JSON.stringify(ISPARK_BANDS));
 
     const files = readdirSync(configDir).filter((f) => /^spaces_.+\.json$/.test(f)).sort();
     files.forEach((file, order) => {
@@ -34,6 +37,12 @@ export function seed(db, { configDir = CONFIG_DIR, randomOccupancy = true } = {}
       });
     });
     sql.prepare("INSERT INTO cameras (id, level_id, kind, source) VALUES ('cam-entry', NULL, 'entry', 'videos/entry.mp4')").run();
+    // Space cameras: one per row of spaces, reads the space sign + the plate (vision/space_camera.py)
+    const rows = sql.prepare('SELECT DISTINCT level_id, zone FROM spaces ORDER BY level_id, zone').all();
+    for (const r of rows) {
+      sql.prepare("INSERT INTO cameras (id, level_id, kind, source) VALUES (?, ?, 'slot', 'space camera: sign + plate')")
+        .run(`cam-${r.level_id}-${r.zone}`, r.level_id);
+    }
 
     const { lastInsertRowid: userId } = db.users.insert(DEMO_USER.email, DEMO_USER.name, hashPassword(DEMO_USER.password));
     sql.prepare('INSERT INTO vehicles (plate, user_id) VALUES (?, ?)').run(DEMO_USER.plate, userId);

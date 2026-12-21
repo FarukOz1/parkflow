@@ -9,6 +9,7 @@ proje klasöründeki üç dosyaya **Finder'da çift tıklamanız** yeterli.
 | `ParkFlow-Plaka-Demo.command` | Plaka okumayı fotoğraflar üzerinde adım adım gösterir, sonucu tarayıcıda açar. |
 | `ParkFlow-Testler.command` | Tüm otomatik testleri ve rapordaki ölçümleri (Tablo 5.3.1) çalıştırır. |
 | `ParkFlow-Giris-Kamerasi.command` | **Canlı giriş kamerası:** iPhone'u kapı kamerası yapar, plakayı gösterdiğin an okur. (Önce Başlat açık olmalı.) |
+| `ParkFlow-Simulasyon.command` | **Simülasyon + kontrol merkezi** tarayıcıda (`localhost:3000/sim`): animasyonlu otopark, fotoğraftan park yeri + plaka tanıma, manuel sistem, veritabanı. |
 | `ParkFlow-Baslat-Tunnel.command` | **Yedek plan:** telefon ve Mac aynı ağda değilken (ör. okul Wi-Fi'ı) internet tüneli üzerinden açar. |
 
 > İlk çift tıklamada macOS "açılsın mı?" diye sorabilir → **Aç**. Kamera ya da ağ izni sorarsa → **İzin Ver**.
@@ -18,8 +19,9 @@ proje klasöründeki üç dosyaya **Finder'da çift tıklamanız** yeterli.
 ## Sistem nasıl çalışıyor (1 dakikada)
 
 ```
-Giriş kamerası ──► plakayı okur ("34 ABC 123 girdi, 14:00")
-Tavan kamerası ──► yeri görür   ("B2-A3 doldu, 14:01")
+Giriş kamerası     ──► plakayı okur          ("34 ABC 123 girdi, 14:00")
+Park yeri kamerası ──► tabelayı + plakayı okur ("B2-A3'te 34 ABC 123 var, 14:01")
+(Tavan kamerası    ──► sadece dolu/boş görür; plaka yoksa zamana göre tahmin edilir)
         │
         ▼
 Backend (beyin) ─► ikisini eşleştirir: "14:00'te giren araç B2-A3'te"
@@ -29,7 +31,8 @@ Uygulama ───────► sürücü: boş yerler, aracım nerede, ücret
                   operatör: canlı doluluk, giriş kamerası, kayıtlar
 ```
 
-Gerçek kamera olmadığı için iki yol kullanıyoruz:
+Gerçek kamera olmadığı için:
+- **Simülasyon sayfası** (`ParkFlow-Simulasyon.command`): kamera resimlerini çizer, gerçek okuyucu okur (aşağıda Adım 2B).
 - **Giriş kamerası** yerine: operatör panelinden **araba fotoğrafı yüklemek** (gerçek plaka okuma çalışır).
 - **Tavan kamerası** yerine: `simulate.py` ("B2-A3 doldu" mesajını taklit eder).
 
@@ -108,6 +111,40 @@ iPhone listede yoksa pencere ne kontrol edeceğini yazar ve Mac'in kendi kameras
 
 ---
 
+## ADIM 2B – Simülasyon, fotoğraftan tanıma, manuel sistem, veritabanı
+
+1. `ParkFlow-Simulasyon.command`'a çift tıkla (Başlat açıksa onun sunucusunu kullanır). Tarayıcıda
+   **localhost:3000/sim** açılır.
+2. Sunumda önerilen sıra (yaklaşık 3 dk):
+   1. **Simulation** → **Scan all cameras**: dört park yeri kamerası resim çeker, içerideki araçların plakaları
+      okunur; gri "plate ?" etiketleri yeşil ✓ plakalara döner.
+   2. Plaka kutusuna `34 ABC 123` yaz, **Car arrives**: araç kapıda durur, sağda giriş kamerası resmi ve okunan
+      plaka; araç yerine gider, park yeri kamerası resmi (tabela + plaka kutuları) ve "linked by plate".
+      Aynı anda telefonda demo sürücüde "My vehicle: B2 · A…" görünür.
+   3. **Auto traffic** + hız 2×: araçlar girer/çıkar; sağ alttaki sayaçlar doğruluğu gösterir
+      (kapı okuma, park yeri okuma, doğru yere bağlanan araç).
+   4. **Photo recognition**: `vision/ornek_fotograflar/park_yeri/` içindeki bir resmi (ya da "Download a space
+      camera image" ile indirdiğin resmi) sürükle-bırak → her yer için plaka/boş tablosu.
+      `vision/ornek_fotograflar/araba_34VIP01.webp` yükle → tabela yok, plaka "unassigned" → yer seç → **Assign**.
+   5. **Manual control**: plaka yaz → Register entry → Assign (yer seç) → Register exit (ücret). Operatör kaydı
+      aşağıda görünür.
+   6. **Database**: tablolar ve son satırlar (`parking_sessions`, `space_reads`, `operator_actions` …).
+3. Demo verisini baştan almak için **Reset demo** (veritabanını boşaltır, demo otoparkı ve hesapları yeniden kurar;
+   açık uygulamalarda tekrar giriş gerekir).
+
+| # | Ne yap | Ne görmelisin | ✓ |
+|---|---|---|---|
+| Y1 | Scan all cameras | Dolu yerlerin altında yeşil ✓ plaka | ☐ |
+| Y2 | Car arrives (`34 ABC 123`) | Kapı resmi "read ✓", park yeri resmi "linked ✓", telefonda aracın yeri | ☐ |
+| Y3 | Auto traffic 1 dk | Event log akar, sayaçlar ~%90–100 | ☐ |
+| Y4 | Fotoğraf yükle (kamera resmi) | Her yer için plaka/boş, "already known" ya da "linked by plate" | ☐ |
+| Y5 | Fotoğraf yükle (tabelasız araba) | Sarı kutu: plaka + yer seçimi, Assign sonrası haritada | ☐ |
+| Y6 | Manuel giriş → atama → çıkış | Her adımda yeşil mesaj, çıkışta ücret, operatör kaydında 3 satır | ☐ |
+| Y7 | Database sekmesi | 12 tablo, satır sayıları; `users` tablosunda şifre sütunu yok | ☐ |
+| Y8 | Mobil operatör paneli | *Space cameras* kartında son kamera resmi, *Where is which car* haritasında plakalar, *Manual control* çalışıyor | ☐ |
+
+---
+
 ## ADIM 3 – Uygulamada test edilecekler (kontrol listesi)
 
 Testler sırayla yapılırsa birbirini takip eder. Her satırın sonundaki kutuyu işaretle.
@@ -123,6 +160,8 @@ Testler sırayla yapılırsa birbirini takip eder. Her satırın sonundaki kutuy
 | S6 | Bana **"park ettir"** de (tavan kamerası taklidi) | 5 sn içinde "My vehicle: B2 · A3", haritada "My car" | ☐ |
 | S7 | Bana **"iki araç aynı anda"** de | "Please confirm your space" → **Confirm** butonu çalışıyor | ☐ |
 | S8 | Bana **"çıkar"** de | Araç kartı kayboluyor, **My Vehicle** geçmişinde ücret | ☐ |
+| S13 | Araç park etmişken **My Vehicle** | "Parked at / Parked for / Fee now", sarı kutuda sonraki kademe, tarife tablosunda "you are here" (2 saate kadar ₺70) | ☐ |
+| S14 | Araç girmiş ama henüz park etmemişken **My Vehicle** | "The fee starts when you park", ücret yok | ☐ |
 | S9 | Çıkış yap → **Create an account** ile yeni hesap + plaka | Hesap açılıyor, giriş yapılıyor | ☐ |
 | S11 | **My Vehicle → Scan with camera** ile kendi plakanı okut, **Use … as my plate** | Profildeki plaka değişir | ☐ |
 | S12 | Başka bir hesabın plakasını okut | "linked to another account", kaydetme butonu yok | ☐ |
@@ -155,11 +194,13 @@ Testler sırayla yapılırsa birbirini takip eder. Her satırın sonundaki kutuy
 
 | Test | Sonuç | Raporda |
 |---|---|---|
-| Backend testleri | 25/25 geçti | Bölüm 5 – birim/entegrasyon testleri |
-| Vision testleri | 13/13 geçti | Bölüm 5 |
+| Backend testleri | 36/36 geçti (17 Aralık) | Bölüm 5 – birim/entegrasyon testleri |
+| Vision testleri | 17/17 geçti (17 Aralık) | Bölüm 5 |
 | **O1** Doluluk (CNN, 31.825 gerçek görüntü) | **%99,0** ✓ (hedef ≥ %90) | Tablo 5.3.1 |
 | **O2** Plaka okuma (200 sentetik plaka) | %95 ✓ (hedef ≥ %85) – *sentetik, gerçek fotoğrafla tekrar ölçülmeli* | Tablo 5.3.1 |
-| **O3** Araç-yer eşleştirme | **%75 / %68 / %37** ✗ (hedef ≥ %85) | Tablo 5.3.1 – bkz. README "O3 hakkında" |
+| **O3** Araç-yer eşleştirme, sadece zaman | **%75 / %68 / %37** ✗ (hedef ≥ %85) | Tablo 5.3.1 – bkz. README "O3 hakkında" |
+| **O3** Araç-yer eşleştirme, park yeri kameraları | **%100 / %100 / %100** ✓ (%15 OCR hatasıyla %98,6 / %98,3 / %93,3) – *simülasyon* | Tablo 5.3.1 – yeni çözüm |
+| Park yeri kamerası (40 sentetik kare, 240 yer) | tabela %100, dolu/boş %100, plaka %95 | Bölüm 5 |
 | **O4** Gecikme | en kötü 4,0 sn ✓ (hedef ≤ 5 sn) | Tablo 5.3.1 |
 | **O5** Kullanılabilirlik | – | ≥ 10 gönüllüyle siz yapacaksınız (Adım 3 listesi görev olarak kullanılabilir) |
 

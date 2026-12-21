@@ -5,7 +5,7 @@ import { normalizePlate } from './plate.js';
  * Opens a parking session for a plate seen at the gate and greets the driver.
  * @returns {{status:'entered'|'duplicate'|'invalid', session?:object, registered?:boolean}}
  */
-export async function recordEntry(db, notify, { plate: raw, detectedAt = Date.now(), confidence = null }) {
+export async function recordEntry(db, notify, { plate: raw, detectedAt = Date.now(), confidence = null, source = 'gate' }) {
   const plate = normalizePlate(raw);
   if (!plate) return { status: 'invalid' };
   const result = db.transaction(() => {
@@ -13,7 +13,7 @@ export async function recordEntry(db, notify, { plate: raw, detectedAt = Date.no
     const open = db.sessions.openForVehicle(vehicle.id);
     if (open) return { status: 'duplicate', session: open, userId: vehicle.user_id };
     const facility = db.facilities.first();
-    const session = db.sessions.create({ facilityId: facility.id, vehicleId: vehicle.id, entryTime: detectedAt });
+    const session = db.sessions.create({ facilityId: facility.id, vehicleId: vehicle.id, entryTime: detectedAt, source });
     db.entryEvents.insert({ sessionId: session.id, plate, confidence, detectedAt });
     return { status: 'entered', session, userId: vehicle.user_id };
   });

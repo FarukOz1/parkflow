@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { api } from '../api/client';
 import { usePolling } from '../hooks/usePolling';
 import { Bar, Card, ErrorNote, Title } from '../components/ui';
-import { formatDuration } from '../format';
+import { formatDuration, formatMoney } from '../format';
 import { colors, space } from '../theme';
 
 export default function HomeScreen({ user, go, onSignOut }) {
@@ -33,7 +33,10 @@ export default function HomeScreen({ user, go, onSignOut }) {
           {session?.space ? (
             <>
               <Text style={styles.big}>{session.space.levelId} · {session.space.code}</Text>
-              <Text style={styles.muted}>{session.plate} · parked {formatDuration(session.durationMinutes)}</Text>
+              <Text style={styles.muted}>
+                {session.plate} · parked {formatDuration(session.durationMinutes)}
+                {session.estimatedFee != null ? ` · ${formatMoney(session.estimatedFee, session.currency)} so far` : ''}
+              </Text>
             </>
           ) : session ? (
             <Text style={styles.muted}>{session.plate} entered – looking for your space…</Text>

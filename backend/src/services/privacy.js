@@ -22,6 +22,7 @@ export function runRetention(db, now = Date.now(), policy = retentionPolicy()) {
   return db.transaction(() => {
     const unregistered = db.privacy.anonymiseClosedBefore(now - policy.unregisteredGraceMs, { registeredToo: false });
     const registered = db.privacy.anonymiseClosedBefore(now - policy.historyMs, { registeredToo: true });
+    db.privacy.anonymiseActionsBefore(now - policy.historyMs);
     const vehiclesDeleted = db.privacy.deleteOrphanVehicles();
     return { anonymisedSessions: unregistered + registered, vehiclesDeleted };
   });

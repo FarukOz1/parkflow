@@ -5,10 +5,14 @@ import { requireOperator } from '../services/auth.js';
 import { runRetention } from '../services/privacy.js';
 import { recordEntry } from '../services/entry.js';
 import { decodeImage } from '../services/gateFeed.js';
+import { normalizePlate } from '../services/plate.js';
+import { exitByPlate, freeSpace, occupyUnknown, parkByPlate } from '../services/parking.js';
+import { applyResult } from '../services/spaceCamera.js';
+import { ISPARK_BANDS, publicTariff, validBands } from '../services/fee.js';
 
 const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
 
-export function operatorRouter(db, { notify, gate, readPlate }) {
+export function operatorRouter(db, { notify, gate, readPlate, vision, spaceFeed }) {
   const router = Router();
   router.use(requireOperator(db));
 
@@ -26,7 +30,7 @@ export function operatorRouter(db, { notify, gate, readPlate }) {
         id: l.id, name: l.name, totalSpaces: l.total_spaces, freeSpaces: l.free_spaces ?? 0,
         expectedDriveSeconds: l.expected_drive_seconds,
       })),
-      tariff: db.tariffs.forFacility(db.facilities.first().id),
+      tariff: { ...db.tariffs.forFacility(db.facilities.first().id), ...publicTariff(db.tariffs.forFacility(db.facilities.first().id)) },
     });
   });
 
@@ -37,7 +41,7 @@ export function operatorRouter(db, { notify, gate, readPlate }) {
       id: s.id, state: s.state, plate: s.plate ?? '(anonymised)',
       space: s.space_code ? `${s.level_id} · ${s.space_code}` : null,
       entryTime: iso(s.entry_time), parkedTime: iso(s.parked_time), exitTime: iso(s.exit_time),
-      estimatedFee: s.estimated_fee,
+      estimatedFee: s.estimated_fee, source: s.entry_source, matchedBy: s.match_method,
     })));
   });
 
@@ -77,6 +81,15 @@ export function operatorRouter(db, { notify, gate, readPlate }) {
   });
 
   router.put('/tariff', (req, res) => {
+    const facilityId0 = db.facilities.first().id;
+    if (req.body?.bands !== undefined) {     // band tariff, e.g. İSPARK
+      const bands = req.body.bands === 'ispark' ? ISPARK_BANDS : req.body.bands;
+      if (!validBands(bands)) {
+        return res.status(422).json({ error: 'bands must be [{upToMinutes, fee}, ...] with rising limits and fees, last upToMinutes = 1440' });
+      }
+      db.tariffs.setBands(facilityId0, bands);
+      return res.json(db.tariffs.forFacility(facilityId0));
+    }
     const firstHourFee = Number(req.body?.firstHourFee);
     const hourlyFee = Number(req.body?.hourlyFee);
     if (!(firstHourFee >= 0 && hourlyFee >= 0)) return res.status(422).json({ error: 'fees must be numbers >= 0' });
@@ -101,7 +114,7 @@ export function operatorRouter(db, { notify, gate, readPlate }) {
       if (e.status === 422) return res.status(422).json({ error: e.message });
       return next(e);
     }
-    const result = read.plate ? await recordEntry(db, notify, { plate: read.plate }) : { status: 'unreadable', plate: null };
+    const result = read.plate ? await recordEntry(db, notify, { plate: read.plate, source: 'upload' }) : { status: 'unreadable', plate: null };
     const item = gate.push({
       plate: result.plate, status: result.status, registered: result.registered ?? false,
       source: 'upload', ms: read.ms, image: read.image,
@@ -109,8 +122,100 @@ export function operatorRouter(db, { notify, gate, readPlate }) {
     res.status(result.status === 'entered' ? 201 : 200).json({ ...item, sessionId: result.session?.id ?? null });
   });
 
+  // --- Space cameras ------------------------------------------------------------
+  // Every space with its plate: "where is which car" for the operator map.
+  router.get('/map', (_req, res) => res.json(mapView(db)));
+
+  router.get('/space-feed', (_req, res) => res.json(spaceFeed.list()));
+
+  // Any photo (space camera frame or an outside image): the vision module finds the
+  // space signs and the plates, the results are applied like camera events. Plates
+  // without a readable space come back as "unassigned"; the operator assigns them
+  // with /manual/park. ?apply=false only shows what was found.
+  router.post('/space-photo', async (req, res, next) => {
+    const image = decodeImage(req.body?.image);
+    if (!image) return res.status(422).json({ error: 'image must be a base64 JPG, PNG or WEBP' });
+    let result;
+    try {
+      result = await vision.analyze(image.toString('base64'), req.body?.cameraId || null);
+    } catch (e) {
+      if (e.status === 422) return res.status(422).json({ error: e.message });
+      return next(e);
+    }
+    const apply = req.body?.apply !== false;
+    const bays = apply ? await applyResult(db, notify, result, { source: 'upload' }) : result.bays;
+    const unassigned = result.unassigned.map((u) => ({ ...u, insideAlready: isInside(db, u.plate) }));
+    const item = spaceFeed.push({ source: 'upload', image: result.image, ms: result.ms, bays, unassigned, signs: result.signs });
+    if (apply) {
+      db.actions.insert({ userId: req.userId, action: 'photo', detail: `${result.bays.length} spaces, ${result.unassigned.length} unassigned plates` });
+    }
+    res.json(item);
+  });
+
+  // --- Manual system (camera broken, unreadable plate, corrections) -------------
+  const manual = (action, fn) => async (req, res, next) => {
+    try {
+      const out = await fn(req.body ?? {}, req);
+      if (out.httpStatus) return res.status(out.httpStatus).json({ error: out.error });
+      db.actions.insert({ userId: req.userId, action, plate: out.plate ?? null, spaceId: out.spaceId ?? null, detail: out.status });
+      res.json(out);
+    } catch (e) { next(e); }
+  };
+
+  router.post('/manual/entry', manual('entry', async ({ plate }) => {
+    const r = await recordEntry(db, notify, { plate, source: 'manual' });
+    if (r.status === 'invalid') return { httpStatus: 422, error: 'plate does not match the Turkish format (e.g. 34 ABC 123)' };
+    gate.push({ plate: r.plate, status: r.status, registered: r.registered, source: 'manual', ms: null, image: null });
+    return { status: r.status, plate: r.plate, sessionId: r.session?.id ?? null, registered: r.registered };
+  }));
+
+  router.post('/manual/park', manual('park', async ({ plate, spaceId }) => {
+    if (!normalizePlate(plate)) return { httpStatus: 422, error: 'plate does not match the Turkish format (e.g. 34 ABC 123)' };
+    if (!db.spaces.get(spaceId)) return { httpStatus: 422, error: 'unknown space' };
+    return parkByPlate(db, notify, { spaceId, plate, source: 'manual' });
+  }));
+
+  router.post('/manual/exit', manual('exit', async ({ plate }) => {
+    const r = await exitByPlate(db, notify, { plate });
+    if (r.status === 'invalid') return { httpStatus: 422, error: 'plate does not match the Turkish format (e.g. 34 ABC 123)' };
+    if (r.status === 'not-inside') return { httpStatus: 404, error: `${r.plate} is not inside the car park` };
+    return r;
+  }));
+
+  router.post('/manual/space', manual('space-status', async ({ spaceId, status }) => {
+    if (!db.spaces.get(spaceId)) return { httpStatus: 422, error: 'unknown space' };
+    if (status === 'free') return freeSpace(db, notify, { spaceId });
+    if (status === 'occupied') return occupyUnknown(db, notify, { spaceId });
+    return { httpStatus: 422, error: 'status must be free|occupied' };
+  }));
+
+  router.get('/actions', (req, res) => {
+    res.json(db.actions.recent(Math.min(Number(req.query.limit) || 30, 200)).map((a) => ({
+      id: a.id, action: a.action, plate: a.plate, spaceId: a.space_id, detail: a.detail, by: a.user_name,
+      at: iso(a.created_at),
+    })));
+  });
+
+  // Read-only look into the database (tables, row counts, latest rows).
+  router.get('/db', (_req, res) => res.json(db.inspect()));
+
   // Run the KVKK retention job on demand (it also runs every hour).
   router.post('/privacy/run', (_req, res) => res.json(runRetention(db)));
 
   return router;
+}
+
+const isInside = (db, plate) => db.sessions.openWithPlates().some((s) => s.plate === plate);
+
+export function mapView(db) {
+  const levels = db.levels.listWithCounts();
+  const layout = db.layout();
+  return levels.map((l) => ({
+    id: l.id, name: l.name, totalSpaces: l.total_spaces, freeSpaces: l.free_spaces ?? 0,
+    spaces: layout.filter((s) => s.level_id === l.id).map((s) => ({
+      id: s.id, code: s.code, zone: s.zone, status: s.status, plate: s.plate ?? null,
+      sessionId: s.session_id ?? null, state: s.session_state ?? null, matchedBy: s.match_method ?? null,
+      since: iso(s.status_changed_at),
+    })),
+  }));
 }

@@ -20,6 +20,7 @@ export function createGateFeed(max = 8) {
       return item;
     },
     list: () => items.slice(),
+    clear() { items.length = 0; live = null; },
   };
 }
 

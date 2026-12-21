@@ -7,10 +7,12 @@ import { Button, Card, ErrorNote, Title } from '../components/ui';
 import { formatDuration, formatMoney, formatTime } from '../format';
 import { colors, radius, space } from '../theme';
 import PlateScanCard from '../components/PlateScanCard';
+import TariffCard from '../components/TariffCard';
 
 export default function MyVehicleScreen({ go }) {
   const { data, error, refresh } = usePolling(api.activeSession);
   const { data: history } = usePolling(api.history, 15000);
+  const { data: tariff } = usePolling(api.tariff, 60000);
   const s = data?.session;
 
   async function confirm() {
@@ -31,6 +33,7 @@ export default function MyVehicleScreen({ go }) {
         <Card style={{ backgroundColor: colors.amberSoft }}>
           <Text style={styles.stateTitle}>Entered at {formatTime(s.entryTime)}</Text>
           <Text style={styles.muted}>Waiting for the cameras to detect your parking space…</Text>
+          <Text style={[styles.muted, { marginTop: space(2), fontWeight: '600' }]}>The fee starts when you park.</Text>
         </Card>
       )}
 
@@ -50,11 +53,18 @@ export default function MyVehicleScreen({ go }) {
           <Text style={styles.level}>{s.space.levelName} · Zone {s.space.zone}</Text>
 
           <View style={styles.stats}>
-            <Stat label="Entry" value={formatTime(s.entryTime)} />
-            <Stat label="Duration" value={formatDuration(s.durationMinutes)} />
-            <Stat label="Est. fee*" value={formatMoney(s.estimatedFee, s.currency)} />
+            <Stat label="Parked at" value={s.parkedTime ? formatTime(s.parkedTime) : '–'} />
+            <Stat label="Parked for" value={formatDuration(s.durationMinutes)} />
+            <Stat label="Fee now*" value={s.estimatedFee != null ? formatMoney(s.estimatedFee, s.currency) : '–'} />
           </View>
-          <Text style={styles.note}>*Estimate based on the car park tariff, not the final bill.</Text>
+          {s.nextFeeAt ? (
+            <View style={styles.next}>
+              <Text style={styles.nextText}>
+                {s.feeBand ? `${s.feeBand} band · ` : ''}becomes <Text style={{ fontWeight: '800' }}>{formatMoney(s.nextFee, s.currency)}</Text> at {formatTime(s.nextFeeAt)}
+              </Text>
+            </View>
+          ) : null}
+          <Text style={styles.note}>*Counted from the moment your car was parked (entry {formatTime(s.entryTime)}). Estimate based on the car park tariff, not the final bill.</Text>
 
           {s.state === 'UNCONFIRMED' ? (
             <Button label={`Yes, I'm at ${s.space.code}`} onPress={confirm} />
@@ -63,6 +73,8 @@ export default function MyVehicleScreen({ go }) {
           )}
         </Card>
       )}
+
+      <TariffCard tariff={s?.tariff ?? tariff} currentBand={s?.feeBand} />
 
       <PlateScanCard />
 
@@ -101,6 +113,8 @@ const styles = StyleSheet.create({
   statLabel: { color: colors.muted, fontSize: 12 },
   statValue: { fontSize: 16, fontWeight: '700', color: colors.text, marginTop: 2 },
   note: { color: colors.muted, fontSize: 12, marginTop: -space(3), marginBottom: space(4) },
+  next: { backgroundColor: colors.amberSoft, borderRadius: radius.md, padding: space(3), marginTop: -space(2), marginBottom: space(5) },
+  nextText: { color: colors.amber, fontWeight: '600' },
   section: { fontSize: 18, fontWeight: '700', color: colors.text, marginVertical: space(2) },
   histRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: space(4) },
   histSpace: { fontWeight: '700', color: colors.text, fontSize: 16 },

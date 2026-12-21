@@ -9,12 +9,23 @@ import { operatorRouter } from './routes/operator.js';
 import { createNotifier } from './services/notify.js';
 import { createGateFeed } from './services/gateFeed.js';
 import { readPlateFromImage } from './services/plateReader.js';
+import { createVision } from './services/vision.js';
+import { createSpaceFeed } from './services/spaceCamera.js';
+import { simRouter } from './routes/sim.js';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-export function createApp(db, { notify = createNotifier(db), gate = createGateFeed(), readPlate = readPlateFromImage } = {}) {
+const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), '../public');
+
+export function createApp(db, {
+  notify = createNotifier(db), gate = createGateFeed(), readPlate = readPlateFromImage,
+  vision = createVision(), spaceFeed = createSpaceFeed(),
+} = {}) {
   const app = express();
   app.use(cors());
   // photos (entry camera snapshots, operator uploads) need a bigger body limit
-  app.use(['/api/events/entry', '/api/events/gate-frame', '/api/operator/entry-photo', '/api/me/plate-scan'], express.json({ limit: '8mb' }));
+  app.use(['/api/events/entry', '/api/events/gate-frame', '/api/operator/entry-photo', '/api/operator/space-photo', '/api/me/plate-scan'],
+    express.json({ limit: '8mb' }));
   app.use(express.json({ limit: '100kb' }));
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
@@ -23,7 +34,12 @@ export function createApp(db, { notify = createNotifier(db), gate = createGateFe
   app.use('/api/events', eventsRouter(db, notify, gate));
   app.use('/api/levels', levelsRouter(db));
   app.use('/api/sessions', sessionsRouter(db));
-  app.use('/api/operator', operatorRouter(db, { notify, gate, readPlate }));
+  app.use('/api/operator', operatorRouter(db, { notify, gate, readPlate, vision, spaceFeed }));
+  app.use('/api/sim', simRouter(db, { notify, gate, vision, spaceFeed }));
+
+  // Simulation + control page (plain HTML, no build step): http://localhost:3000/sim
+  app.use('/sim', express.static(join(PUBLIC_DIR, 'sim')));
+  app.get('/', (_req, res) => res.redirect('/sim/'));
 
   app.use((err, _req, res, _next) => {
     console.error(err);

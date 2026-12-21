@@ -1,7 +1,7 @@
 // Unit tests for the functions named in the report's testing plan (§5.3).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { estimateFee } from '../src/services/fee.js';
+import { estimateFee, feeDetails, ISPARK_BANDS, validBands } from '../src/services/fee.js';
 import { normalizePlate } from '../src/services/plate.js';
 import { pickSession } from '../src/services/matcher.js';
 import { issueToken, readToken } from '../src/services/auth.js';
@@ -15,6 +15,29 @@ test('fee: first hour, then each started hour', () => {
   assert.equal(estimateFee(0, 61 * MIN, tariff), 100);
   assert.equal(estimateFee(0, 180 * MIN, tariff), 140);
   assert.equal(estimateFee(0, 0, tariff), 60);
+});
+
+test('fee: İSPARK bands (up to 2 h 70, 2-4 h 90, 4-8 h 110, 8-12 h 140, full day 200)', () => {
+  const t = { bands: ISPARK_BANDS, currency: 'TRY' };
+  const H = 60 * MIN;
+  assert.equal(estimateFee(0, 0, t), 70);
+  assert.equal(estimateFee(0, 119 * MIN, t), 70);
+  assert.equal(estimateFee(0, 2 * H, t), 90);
+  assert.equal(estimateFee(0, 3.5 * H, t), 90);
+  assert.equal(estimateFee(0, 4 * H, t), 110);
+  assert.equal(estimateFee(0, 9 * H, t), 140);
+  assert.equal(estimateFee(0, 12 * H, t), 200);
+  assert.equal(estimateFee(0, 23.9 * H, t), 200);
+  assert.equal(estimateFee(0, 24 * H, t), 270);      // one full day + a new day's first band
+  assert.equal(estimateFee(0, 30 * H, t), 310);      // 200 + 6 h (110)
+  assert.equal(estimateFee(0, 48 * H, t), 470);
+  const d = feeDetails(0, 90 * MIN, t);
+  assert.deepEqual([d.fee, d.band, d.nextFee, d.nextAt], [70, 'up to 2 h', 90, 2 * H]);
+  const late = feeDetails(0, 13 * H, t);
+  assert.deepEqual([late.fee, late.band, late.nextFee, late.nextAt], [200, 'Full day', 270, 24 * H]);
+  assert.ok(validBands(ISPARK_BANDS));
+  assert.ok(!validBands([{ upToMinutes: 120, fee: 70 }]));                                   // must end at a full day
+  assert.ok(!validBands([{ upToMinutes: 240, fee: 90 }, { upToMinutes: 120, fee: 70 }, { upToMinutes: 1440, fee: 200 }]));
 });
 
 test('plate: normalises valid Turkish plates', () => {

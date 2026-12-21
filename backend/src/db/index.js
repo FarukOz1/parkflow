@@ -3,6 +3,7 @@
 // database directly. If the team later chooses Firebase instead of SQL, only this
 // file has to be rewritten with the same function names.
 import { DatabaseSync } from 'node:sqlite';
+import { ISPARK_BANDS } from '../services/fee.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -17,6 +18,16 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
   if (!userCols.includes('role')) {
     throw new Error(`Database ${file} was created by an older version. Run "npm run seed" to recreate it.`);
   }
+  // Small migrations: columns added after the first version (data is kept).
+  const sessionCols = sql.prepare('PRAGMA table_info(parking_sessions)').all().map((c) => c.name);
+  if (!sessionCols.includes('entry_source')) sql.exec("ALTER TABLE parking_sessions ADD COLUMN entry_source TEXT NOT NULL DEFAULT 'gate'");
+  if (!sessionCols.includes('match_method')) sql.exec('ALTER TABLE parking_sessions ADD COLUMN match_method TEXT');
+  const tariffCols = sql.prepare('PRAGMA table_info(tariffs)').all().map((c) => c.name);
+  if (!tariffCols.includes('bands')) {   // older database: switch it to the İSPARK band tariff
+    sql.exec('ALTER TABLE tariffs ADD COLUMN bands TEXT');
+    sql.prepare('UPDATE tariffs SET bands = ?').run(JSON.stringify(ISPARK_BANDS));
+  }
+  const withBands = (t) => (t ? { ...t, bands: t.bands ? JSON.parse(t.bands) : null } : null);
 
   const one = (q, ...p) => sql.prepare(q).get(...p) ?? null;
   const all = (q, ...p) => sql.prepare(q).all(...p);
@@ -42,9 +53,12 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
     },
 
     tariffs: {
-      forFacility: (facilityId) => one('SELECT * FROM tariffs WHERE facility_id = ? ORDER BY id LIMIT 1', facilityId),
+      forFacility: (facilityId) => withBands(one('SELECT * FROM tariffs WHERE facility_id = ? ORDER BY id LIMIT 1', facilityId)),
+      // old style: first hour + every started hour (bands switched off)
       update: (facilityId, { firstHourFee, hourlyFee }) =>
-        run('UPDATE tariffs SET first_hour_fee = ?, hourly_fee = ? WHERE facility_id = ?', firstHourFee, hourlyFee, facilityId),
+        run('UPDATE tariffs SET first_hour_fee = ?, hourly_fee = ?, bands = NULL WHERE facility_id = ?', firstHourFee, hourlyFee, facilityId),
+      setBands: (facilityId, bands) =>
+        run('UPDATE tariffs SET bands = ? WHERE facility_id = ?', JSON.stringify(bands), facilityId),
     },
 
     levels: {
@@ -123,10 +137,10 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
       get: (id) => one('SELECT * FROM parking_sessions WHERE id = ?', id),
       openForVehicle: (vehicleId) =>
         one("SELECT * FROM parking_sessions WHERE vehicle_id = ? AND state != 'CLOSED'", vehicleId),
-      create: ({ facilityId, vehicleId, entryTime }) => {
+      create: ({ facilityId, vehicleId, entryTime, source = 'gate' }) => {
         const { lastInsertRowid } = run(
-          "INSERT INTO parking_sessions (facility_id, vehicle_id, entry_time, state) VALUES (?, ?, ?, 'ENTERED')",
-          facilityId, vehicleId, entryTime);
+          "INSERT INTO parking_sessions (facility_id, vehicle_id, entry_time, state, entry_source) VALUES (?, ?, ?, 'ENTERED', ?)",
+          facilityId, vehicleId, entryTime, source);
         return one('SELECT * FROM parking_sessions WHERE id = ?', lastInsertRowid);
       },
       // Sessions that entered but are not yet linked to a space, inside a time window.
@@ -134,10 +148,21 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
         SELECT ps.*, v.plate, v.user_id FROM parking_sessions ps JOIN vehicles v ON v.id = ps.vehicle_id
         WHERE ps.state = 'ENTERED' AND ps.entry_time BETWEEN ? AND ?
         ORDER BY ps.entry_time`, from, to),
-      park: (id, spaceId, state, at) =>
-        run('UPDATE parking_sessions SET space_id = ?, state = ?, parked_time = ? WHERE id = ?', spaceId, state, at, id),
+      park: (id, spaceId, state, at, method = 'time') =>
+        // parked_time is kept if already set: moving / correcting the space must not restart the fee clock
+        run('UPDATE parking_sessions SET space_id = ?, state = ?, parked_time = COALESCE(parked_time, ?), match_method = ? WHERE id = ?',
+          spaceId, state, at, method, id),
       confirm: (id, spaceId) =>
-        run("UPDATE parking_sessions SET space_id = ?, state = 'PARKED' WHERE id = ?", spaceId, id),
+        run("UPDATE parking_sessions SET space_id = ?, state = 'PARKED', match_method = 'driver' WHERE id = ?", spaceId, id),
+      // A space camera showed that another car is in this space: the earlier
+      // (time-based) match was wrong, the session waits for its real space again.
+      unpark: (id) =>
+        run("UPDATE parking_sessions SET space_id = NULL, state = 'ENTERED', parked_time = NULL, match_method = NULL WHERE id = ?", id),
+      setVehicle: (id, vehicleId) => run('UPDATE parking_sessions SET vehicle_id = ? WHERE id = ?', vehicleId, id),
+      // All vehicles inside (any open state) with their plates, for the plate cross-check.
+      openWithPlates: () => all(`
+        SELECT ps.*, v.plate, v.user_id FROM parking_sessions ps JOIN vehicles v ON v.id = ps.vehicle_id
+        WHERE ps.state != 'CLOSED'`),
       openBySpace: (spaceId) => one(`
         SELECT ps.*, v.user_id FROM parking_sessions ps LEFT JOIN vehicles v ON v.id = ps.vehicle_id
         WHERE ps.space_id = ? AND ps.state IN ('PARKED', 'UNCONFIRMED')`, spaceId),
@@ -162,6 +187,7 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
       // Operator view. Plates are visible to authorised staff only (NFR4).
       list: ({ state, limit = 100 }) => all(`
         SELECT ps.id, ps.state, ps.entry_time, ps.parked_time, ps.exit_time, ps.estimated_fee, ps.space_id,
+               ps.entry_source, ps.match_method,
                v.plate, s.code AS space_code, s.level_id
         FROM parking_sessions ps
         LEFT JOIN vehicles v ON v.id = ps.vehicle_id
@@ -169,6 +195,59 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
         WHERE (? IS NULL AND ps.state != 'CLOSED') OR ps.state = ?
         ORDER BY ps.entry_time DESC LIMIT ?`, state ?? null, state ?? null, limit),
       countByState: () => all('SELECT state, COUNT(*) AS n FROM parking_sessions GROUP BY state'),
+    },
+
+    spaceReads: {
+      insert: ({ spaceId, sessionId, plateRead, plate, source, confidence, detectedAt }) =>
+        run(`INSERT INTO space_reads (space_id, session_id, plate_read, plate, source, confidence, detected_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`, spaceId, sessionId ?? null, plateRead ?? null, plate ?? null, source,
+        confidence ?? null, detectedAt),
+      recent: (limit = 30) => all('SELECT * FROM space_reads ORDER BY detected_at DESC, id DESC LIMIT ?', limit),
+    },
+
+    actions: {
+      insert: ({ userId, action, plate, spaceId, detail }) =>
+        run('INSERT INTO operator_actions (user_id, action, plate, space_id, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          userId ?? null, action, plate ?? null, spaceId ?? null, detail ?? null, Date.now()),
+      recent: (limit = 30) => all(`
+        SELECT a.*, u.name AS user_name FROM operator_actions a LEFT JOIN users u ON u.id = a.user_id
+        ORDER BY a.created_at DESC, a.id DESC LIMIT ?`, limit),
+    },
+
+    // Every space with the car in it (operator map and the simulation).
+    layout: () => all(`
+      SELECT s.id, s.level_id, s.code, s.zone, s.status, s.status_changed_at,
+             ps.id AS session_id, ps.state AS session_state, ps.match_method, v.plate
+      FROM spaces s
+      LEFT JOIN parking_sessions ps ON ps.space_id = s.id AND ps.state IN ('PARKED', 'UNCONFIRMED')
+      LEFT JOIN vehicles v ON v.id = ps.vehicle_id
+      JOIN levels l ON l.id = s.level_id
+      ORDER BY l.sort_order, s.zone, s.code`),
+
+    // Read-only look into the database for the demo ("where is our data?").
+    // Secrets (password hashes, push tokens) are never returned.
+    inspect(limit = 8) {
+      const tables = all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        .map((t) => t.name);
+      const hidden = { users: ['password_hash', 'push_token'] };
+      return tables.map((name) => {
+        const cols = all(`PRAGMA table_info(${name})`).map((c) => c.name).filter((c) => !(hidden[name] ?? []).includes(c));
+        const order = cols.includes('id') ? 'ORDER BY id DESC' : '';
+        return {
+          name,
+          columns: cols,
+          count: one(`SELECT COUNT(*) AS n FROM ${name}`).n,
+          rows: all(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM ${name} ${order} LIMIT ?`, limit),
+        };
+      });
+    },
+
+    // Demo reset: empty every table (the caller seeds again).
+    wipe() {
+      sql.exec('PRAGMA foreign_keys = OFF');
+      for (const t of ['operator_actions', 'space_reads', 'entry_events', 'occupancy_events', 'parking_sessions',
+        'vehicles', 'users', 'spaces', 'cameras', 'levels', 'tariffs', 'facilities']) sql.exec(`DELETE FROM ${t}`);
+      sql.exec('PRAGMA foreign_keys = ON');
     },
 
     // KVKK retention (report §6 "Privacy", WP7). See services/privacy.js.
@@ -181,9 +260,13 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
         for (const id of ids) {
           run('UPDATE parking_sessions SET vehicle_id = NULL, anonymised = 1 WHERE id = ?', id);
           run('UPDATE entry_events SET plate = NULL WHERE session_id = ?', id);
+          run('UPDATE space_reads SET plate = NULL, plate_read = NULL WHERE session_id = ?', id);
         }
         return ids.length;
       },
+      // Operator log: plates are kept as long as registered history (HISTORY_DAYS).
+      anonymiseActionsBefore: (cutoff) =>
+        run('UPDATE operator_actions SET plate = NULL WHERE plate IS NOT NULL AND created_at <= ?', cutoff).changes,
       // Unregistered vehicles with no open session are not needed any more.
       deleteOrphanVehicles: () => run(`
         DELETE FROM vehicles WHERE user_id IS NULL AND id NOT IN

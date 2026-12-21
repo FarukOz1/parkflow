@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS tariffs (
   facility_id     INTEGER NOT NULL REFERENCES facilities(id),
   first_hour_fee  REAL NOT NULL,
   hourly_fee      REAL NOT NULL,
-  currency        TEXT NOT NULL DEFAULT 'TRY'
+  currency        TEXT NOT NULL DEFAULT 'TRY',
+  bands           TEXT                                -- JSON [{"upToMinutes":120,"fee":70}, ...]; NULL = first hour + hourly
 );
 
 CREATE TABLE IF NOT EXISTS levels (
@@ -73,7 +74,9 @@ CREATE TABLE IF NOT EXISTS parking_sessions (
   exit_time      INTEGER,
   estimated_fee  REAL,
   state          TEXT NOT NULL CHECK (state IN ('ENTERED', 'PARKED', 'UNCONFIRMED', 'CLOSED')),
-  anonymised     INTEGER NOT NULL DEFAULT 0
+  anonymised     INTEGER NOT NULL DEFAULT 0,
+  entry_source   TEXT NOT NULL DEFAULT 'gate',        -- gate | upload | manual | space-camera | simulation
+  match_method   TEXT                                 -- how the space was found: plate | time | driver | manual
 );
 
 -- Entry gate records (plate reads) for the operator's entry/exit log.
@@ -85,5 +88,29 @@ CREATE TABLE IF NOT EXISTS entry_events (
   detected_at  INTEGER NOT NULL
 );
 
+-- Space cameras: "plate X was seen in space Y" (one row per read that changed something).
+CREATE TABLE IF NOT EXISTS space_reads (
+  id           INTEGER PRIMARY KEY,
+  space_id     TEXT NOT NULL REFERENCES spaces(id),
+  session_id   INTEGER REFERENCES parking_sessions(id),
+  plate_read   TEXT,                                  -- what the camera read (NULL after KVKK anonymisation)
+  plate        TEXT,                                  -- plate after cross-check with the gate (may differ by 1 char)
+  source       TEXT NOT NULL,                         -- space-camera | upload | manual | simulation
+  confidence   REAL,
+  detected_at  INTEGER NOT NULL
+);
+
+-- Manual system: everything an operator does by hand is logged (who, what, when).
+CREATE TABLE IF NOT EXISTS operator_actions (
+  id          INTEGER PRIMARY KEY,
+  user_id     INTEGER REFERENCES users(id),
+  action      TEXT NOT NULL,                          -- entry | park | exit | space-status | photo-assign
+  plate       TEXT,
+  space_id    TEXT,
+  detail      TEXT,
+  created_at  INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_state ON parking_sessions(state);
 CREATE INDEX IF NOT EXISTS idx_events_space ON occupancy_events(space_id, detected_at);
+CREATE INDEX IF NOT EXISTS idx_space_reads_space ON space_reads(space_id, detected_at);

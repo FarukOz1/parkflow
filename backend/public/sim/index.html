@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ParkFlow · Simulation & Control</title>
+<link rel="stylesheet" href="sim.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316A34A'/%3E%3Ctext x='16' y='23' font-size='20' font-family='Arial' font-weight='700' fill='white' text-anchor='middle'%3EP%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">P</div>
+    <div>
+      <div class="brand-name">ParkFlow</div>
+      <div class="brand-sub">Simulation &amp; control centre</div>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="sim" class="on">Simulation</button>
+    <button data-tab="photo">Photo recognition</button>
+    <button data-tab="manual">Manual control</button>
+    <button data-tab="db">Database</button>
+  </nav>
+  <div class="health" id="health"><span class="dot"></span><span>connecting…</span></div>
+</header>
+
+<main>
+  <!-- ======================= SIMULATION ======================= -->
+  <section id="tab-sim" class="tab on">
+    <div class="sim-grid">
+      <div class="panel lot-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Car park</h2>
+            <p class="muted">Cars are the simulated world. Colours, plates and ✓ come from the <b>database</b> (what the system knows).</p>
+          </div>
+          <div class="legend">
+            <span><i class="sw free"></i>Free</span>
+            <span><i class="sw occ"></i>Occupied</span>
+            <span><i class="sw ok"></i>Plate linked</span>
+            <span><i class="sw near"></i>1 character off</span>
+            <span><i class="sw bad"></i>Wrong car</span>
+          </div>
+        </div>
+        <canvas id="lot" width="1160" height="620"></canvas>
+        <div class="controls">
+          <label class="field">Plate
+            <span class="inline"><input id="plate" value="34 ABC 123" spellcheck="false" autocomplete="off">
+            <button class="ghost" id="rnd" title="Random plate">🎲</button></span>
+          </label>
+          <label class="field">Space
+            <select id="target"><option value="">Any free space</option></select>
+          </label>
+          <button class="primary" id="arrive">Car arrives</button>
+          <button class="soft" id="leave">A car leaves</button>
+          <button class="soft" id="scan" title="Every space camera takes a picture; plates of all parked cars are read">Scan all cameras</button>
+          <span class="sep"></span>
+          <label class="toggle"><input type="checkbox" id="auto"> Auto traffic</label>
+          <label class="field small">Speed
+            <select id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option></select>
+          </label>
+          <button class="ghost" id="reset" title="Empty database and recreate the demo car park">Reset demo</button>
+        </div>
+      </div>
+
+      <div class="side">
+        <div class="panel">
+          <div class="panel-head"><h3>Entry gate camera</h3><span class="tag" id="gate-tag">waiting</span></div>
+          <div class="cam" id="gate-cam"><span>No car yet</span></div>
+          <div class="read" id="gate-read"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>Space camera</h3><span class="tag" id="space-tag">waiting</span></div>
+          <div class="cam wide" id="space-cam"><span>No car parked yet</span></div>
+          <div class="read" id="space-read"></div>
+        </div>
+        <div class="panel">
+          <div class="stats">
+            <div><b id="st-cars">0</b><span>cars simulated</span></div>
+            <div><b id="st-gate">–</b><span>gate reads correct</span></div>
+            <div><b id="st-space">–</b><span>space reads correct</span></div>
+            <div><b id="st-link">–</b><span>cars linked to the right space</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h3>Event log</h3><button class="ghost small" id="clear-log">Clear</button></div>
+      <ol class="log" id="log"></ol>
+    </div>
+  </section>
+
+  <!-- ======================= PHOTO ======================= -->
+  <section id="tab-photo" class="tab">
+    <div class="login-slot"></div>
+    <div class="two">
+      <div class="panel">
+        <div class="panel-head"><h2>Recognise a photo</h2></div>
+        <p class="muted">Upload any photo: a space camera frame, or a car photo. The system finds the <b>space signs</b>
+          (e.g. <code>B2-A3</code>) and the <b>plates</b> in each space and updates the car park. A plate without a
+          readable space is listed below, so you can pick its space by hand.</p>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept="image/*" hidden>
+          <span class="drop-big">Drop a photo here or click to choose</span>
+          <span class="muted">JPG, PNG or WEBP · photos are kept in memory only (KVKK)</span>
+        </label>
+        <div class="row gap">
+          <label class="field">Camera (if the signs are not visible)
+            <select id="photo-cam"><option value="">Auto (read the signs)</option></select>
+          </label>
+          <label class="toggle"><input type="checkbox" id="photo-apply" checked> Update the car park</label>
+        </div>
+        <div class="row gap">
+          <span class="muted">No photo at hand?</span>
+          <button class="soft small" id="sample-cam">Download a space camera image</button>
+          <button class="soft small" id="sample-gate">Download a gate image</button>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>Result</h3><span class="tag" id="photo-tag">–</span></div>
+        <div class="cam wide" id="photo-img"><span>No photo yet</span></div>
+        <table class="table" id="photo-table"></table>
+        <div id="photo-unassigned"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= MANUAL ======================= -->
+  <section id="tab-manual" class="tab">
+    <div class="login-slot"></div>
+    <div class="manual-grid">
+      <form class="panel mform" data-action="entry">
+        <h3>Vehicle entry</h3>
+        <p class="muted">Gate camera could not read the plate? Type it.</p>
+        <input name="plate" placeholder="34 ABC 123" required>
+        <button class="primary">Register entry</button>
+      </form>
+      <form class="panel mform" data-action="park">
+        <h3>Assign a space</h3>
+        <p class="muted">Put a car into a space, or correct a wrong space.</p>
+        <input name="plate" placeholder="34 ABC 123" required>
+        <select name="spaceId" class="space-select" required></select>
+        <button class="primary">Assign</button>
+      </form>
+      <form class="panel mform" data-action="exit">
+        <h3>Vehicle exit</h3>
+        <p class="muted">Closes the visit, frees the space, calculates the fee.</p>
+        <input name="plate" placeholder="34 ABC 123" required>
+        <button class="primary">Register exit</button>
+      </form>
+      <form class="panel mform" data-action="space">
+        <h3>Space status</h3>
+        <p class="muted">A space sensor or camera is broken: set it by hand.</p>
+        <select name="spaceId" class="space-select" required></select>
+        <select name="status"><option value="occupied">Occupied</option><option value="free">Free</option></select>
+        <button class="primary">Set status</button>
+      </form>
+    </div>
+    <div class="note" id="manual-msg"></div>
+    <div class="two">
+      <div class="panel">
+        <div class="panel-head"><h3>Live map</h3><span class="muted small">click a space to fill the forms</span></div>
+        <div id="map"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>Operator log</h3><span class="muted small">stored in <code>operator_actions</code></span></div>
+        <table class="table" id="actions"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= DATABASE ======================= -->
+  <section id="tab-db" class="tab">
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Database</h2>
+          <p class="muted">SQLite file <code>backend/parkflow.db</code>, created automatically on first start (schema:
+            <code>backend/src/db/schema.sql</code>). Latest rows of every table; passwords and push tokens are never shown.</p>
+        </div>
+        <button class="soft" id="db-refresh">Refresh</button>
+      </div>
+      <div class="db-chips" id="db-chips"></div>
+    </div>
+    <div id="db-tables"></div>
+  </section>
+</main>
+
+<template id="login-tpl">
+  <form class="panel login">
+    <div>
+      <h3>Operator sign-in</h3>
+      <p class="muted">Photo recognition and manual control are staff actions; every action is logged with your name.</p>
+    </div>
+    <input name="email" value="operator@parkflow.app" autocomplete="username">
+    <input name="password" type="password" value="operator123" autocomplete="current-password">
+    <button class="primary">Sign in</button>
+    <span class="err"></span>
+  </form>
+</template>
+
+<script src="sim.js"></script>
+</body>
+</html>

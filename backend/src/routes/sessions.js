@@ -1,7 +1,7 @@
 // Driver's own parking sessions (FR6, FR7, FR9) and the one-tap confirmation (WP4).
 import { Router } from 'express';
 import { requireUser } from '../services/auth.js';
-import { estimateFee } from '../services/fee.js';
+import { feeDetails, publicTariff } from '../services/fee.js';
 
 export function sessionsRouter(db) {
   const router = Router();
@@ -12,6 +12,9 @@ export function sessionsRouter(db) {
     if (!s) return res.json({ session: null });
     const tariff = db.tariffs.forFacility(s.facility_id);
     const now = Date.now();
+    // the fee clock starts when the car is parked in a space, not at the gate
+    const parked = s.parked_time != null && s.space_id != null;
+    const f = parked ? feeDetails(s.parked_time, now, tariff) : null;
     res.json({
       session: {
         id: s.id,
@@ -19,9 +22,14 @@ export function sessionsRouter(db) {
         state: s.state,
         space: s.space_id ? { id: s.space_id, code: s.space_code, zone: s.zone, levelId: s.level_id, levelName: s.level_name } : null,
         entryTime: new Date(s.entry_time).toISOString(),
-        durationMinutes: Math.floor((now - s.entry_time) / 60_000),
-        estimatedFee: estimateFee(s.entry_time, now, tariff),
+        parkedTime: parked ? new Date(s.parked_time).toISOString() : null,
+        durationMinutes: parked ? f.minutes : 0,
+        estimatedFee: parked ? f.fee : null,
+        feeBand: f?.band ?? null,
+        nextFee: f?.nextFee ?? null,
+        nextFeeAt: f?.nextAt ? new Date(f.nextAt).toISOString() : null,
         currency: tariff.currency,
+        tariff: publicTariff(tariff),
       },
     });
   });

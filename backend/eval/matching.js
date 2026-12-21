@@ -9,6 +9,14 @@
 // from the level config + normal noise + time spent looking for a space) ->
 // parks in a random free space -> leaves after 10-90 minutes. Events are sent
 // to the real API in time order and the matched plate is compared with the truth.
+//
+//   npm run eval:matching -- --cameras space   # space cameras read the plate in the space
+//
+// With --cameras space every parking event also carries the plate the space
+// camera read. Both cameras misread a plate with probability --ocr-error (default
+// 0.05 = the measured synthetic rate of vision/eval_space_camera.py): one
+// character is swapped for a look-alike (0/6, 3/5, U/V, ...). A link is correct
+// when the visit opened for THIS car at the gate ends up in its space.
 import { parseArgs } from 'node:util';
 import { startServer, rng } from './harness.js';
 
@@ -36,6 +44,17 @@ function scenario({ cars, gap, noise, search, seed, levels }) {
   return events.sort((a, b) => a.t - b.t || (a.kind === 'free' ? -1 : 1));
 }
 
+const LOOKALIKE = { 0: '6', 6: '0', 3: '5', 5: '3', 1: '4', 4: '1', 8: '6', U: 'V', V: 'U', O: 'D', D: 'O', C: 'O', I: 'J', S: 'B', B: 'S', M: 'N', N: 'M' };
+function ocr(plate, r, rate) {
+  if (r.next() >= rate) return plate;
+  const chars = [...plate];
+  const pos = chars.map((c, i) => (LOOKALIKE[c] ? i : -1)).filter((i) => i >= 0);
+  if (!pos.length) return plate;
+  const i = r.pick(pos);
+  chars[i] = LOOKALIKE[chars[i]];
+  return chars.join('');
+}
+
 async function run(opts) {
   const api = await startServer();
   try {
@@ -47,8 +66,19 @@ async function run(opts) {
     }));
     const events = scenario({ ...opts, levels });
     const counts = { parkings: 0, correctAuto: 0, askedRight: 0, askedWrong: 0, wrongAuto: 0, unmatched: 0 };
+    const r = rng(opts.seed + 1000);
+    const visitOf = {};                  // true plate -> session id opened at the gate
     for (const e of events) {
-      if (e.kind === 'entry') await api.post('/events/entry', { plate: e.plate, detectedAt: e.t });
+      if (e.kind === 'entry') {
+        const res = await api.post('/events/entry', { plate: ocr(e.plate, r, opts.cameras === 'space' ? opts.ocrError : 0), detectedAt: e.t });
+        visitOf[e.plate] = res.session?.id ?? null;
+      } else if (e.kind === 'occupied' && opts.cameras === 'space') {
+        counts.parkings++;
+        const read = ocr(e.plate, r, opts.ocrError);
+        const res = await api.post('/events/occupancy', { spaceId: e.space, status: 'occupied', plate: read, detectedAt: e.t });
+        if (res.error) counts.unmatched++;
+        else counts[res.sessionId === visitOf[e.plate] ? 'correctAuto' : 'wrongAuto']++;
+      }
       else if (e.kind === 'free') await api.post('/events/occupancy', { spaceId: e.space, status: 'free', detectedAt: e.t });
       else {
         counts.parkings++;
@@ -76,10 +106,15 @@ async function run(opts) {
 const { values } = parseArgs({
   options: {
     cars: { type: 'string', default: '200' }, gap: { type: 'string' }, noise: { type: 'string', default: '15' },
+    cameras: { type: 'string', default: 'time' }, 'ocr-error': { type: 'string', default: '0.05' },
     search: { type: 'string', default: '30' }, seed: { type: 'string', default: '1' },
   },
 });
-const base = { cars: +values.cars, noise: +values.noise, search: +values.search, seed: +values.seed };
+const base = { cars: +values.cars, noise: +values.noise, search: +values.search, seed: +values.seed,
+  cameras: values.cameras, ocrError: +values['ocr-error'] };
+console.log(values.cameras === 'space'
+  ? `Space cameras read the plate in the space (OCR error ${values['ocr-error']} at the gate and in the space)`
+  : 'Top-down cameras only: time-based matching');
 const gaps = values.gap ? [{ name: 'custom', gap: +values.gap }]
   : [{ name: 'quiet', gap: 90 }, { name: 'normal', gap: 30 }, { name: 'rush hour', gap: 8 }];
 

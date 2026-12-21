@@ -6,9 +6,13 @@ import { api } from '../api/client';
 import { usePolling } from '../hooks/usePolling';
 import { Bar, Card, ErrorNote, Title } from '../components/ui';
 import EntryCameraCard from '../components/EntryCameraCard';
+import SpaceCameraCard from '../components/SpaceCameraCard';
+import ManualControlCard from '../components/ManualControlCard';
+import LotMapCard from '../components/LotMapCard';
 import { formatTime } from '../format';
 import { colors, radius, space } from '../theme';
 
+const MATCHED = { plate: 'space camera', time: 'time guess', manual: 'manual', driver: 'driver confirmed' };
 const STATE_COLOR = { ENTERED: colors.amber, UNCONFIRMED: colors.amber, PARKED: colors.green, CLOSED: colors.muted };
 
 export default function OperatorScreen({ user, onSignOut }) {
@@ -16,6 +20,11 @@ export default function OperatorScreen({ user, onSignOut }) {
   const { data: o, error } = usePolling(api.operator.overview, 3000);
   const { data: sessions } = usePolling(() => api.operator.sessions(tab === 'closed' ? 'CLOSED' : null), 3000, [tab]);
   const { data: events } = usePolling(api.operator.events, 3000);
+  const { data: map, refresh: refreshMap } = usePolling(api.operator.map, 3000);
+  const [plate, setPlate] = useState('');
+  const [spaceId, setSpaceId] = useState('');
+  const freeSpaces = (map ?? []).flatMap((l) => l.spaces.filter((s) => s.status === 'free').map((s) => s.id));
+  const pickSpace = (s) => { setSpaceId(s.id); if (s.plate) setPlate(s.plate); };
 
   return (
     <ScrollView contentContainerStyle={styles.pad}>
@@ -33,6 +42,9 @@ export default function OperatorScreen({ user, onSignOut }) {
       )}
 
       <EntryCameraCard />
+      <SpaceCameraCard freeSpaces={freeSpaces} onChanged={refreshMap} />
+      <LotMapCard map={map} onPick={pickSpace} selected={spaceId.toUpperCase()} />
+      <ManualControlCard plate={plate} setPlate={setPlate} spaceId={spaceId} setSpaceId={setSpaceId} onChanged={refreshMap} />
 
       <Card>
         {o?.levels.map((l) => (
@@ -44,7 +56,13 @@ export default function OperatorScreen({ user, onSignOut }) {
             <Bar value={l.totalSpaces ? l.freeSpaces / l.totalSpaces : 0} />
           </View>
         ))}
-        {o && <Text style={styles.muted}>Tariff: ₺{o.tariff.first_hour_fee} first hour, ₺{o.tariff.hourly_fee} each started hour</Text>}
+        {o && (
+          <Text style={styles.muted}>
+            Tariff (from parking time): {o.tariff.bands
+              ? o.tariff.bands.map((b) => `${b.label} ₺${b.fee}`).join(' · ')
+              : `₺${o.tariff.first_hour_fee} first hour, ₺${o.tariff.hourly_fee} each started hour`}
+          </Text>
+        )}
       </Card>
 
       <View style={styles.segment}>
@@ -62,6 +80,7 @@ export default function OperatorScreen({ user, onSignOut }) {
               <Text style={styles.strong}>{s.plate}</Text>
               <Text style={styles.muted}>
                 {formatTime(s.entryTime)}{s.exitTime ? ` → ${formatTime(s.exitTime)}` : ''} · {s.space ?? 'looking for space'}
+                {s.matchedBy ? ` · ${MATCHED[s.matchedBy] ?? s.matchedBy}` : ''}{s.source && s.source !== 'gate' ? ` · entry: ${s.source}` : ''}
               </Text>
             </View>
             <Text style={[styles.badge, { color: STATE_COLOR[s.state] }]}>{s.state}</Text>
