@@ -1,41 +1,30 @@
-// Parking Availability (FR4): free spaces on each floor.
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api } from '../api/client';
 import { usePolling } from '../hooks/usePolling';
-import { Bar, Card, ErrorNote, Title } from '../components/ui';
-import { colors, space } from '../theme';
+import { CustomerPage, Columns, Notice } from '../components/Customer';
+import Capacity from '../components/Capacity';
+import TariffCard from '../components/TariffCard';
+import CityLink from '../components/CityLink';
 
+/** @param {{go:typeof import('../navigation').go}} props */
 export default function AvailabilityScreen({ go }) {
-  const { data: levels, error } = usePolling(api.levels);
-
+  const { data, error, refresh } = usePolling(api.tariff, 60000);
   return (
-    <ScrollView contentContainerStyle={{ padding: space(5) }}>
-      <Title sub="Updated every few seconds from the cameras">Availability</Title>
-      <ErrorNote error={error} />
-      {levels?.map((l) => {
-        const ratio = l.totalSpaces ? l.freeSpaces / l.totalSpaces : 0;
-        return (
-          <Pressable key={l.id} onPress={() => go('map', { levelId: l.id })}>
-            <Card>
-              <View style={styles.head}>
-                <Text style={styles.name}>{l.name}</Text>
-                <Text style={styles.count}>
-                  <Text style={{ color: l.freeSpaces ? colors.green : colors.red }}>{l.freeSpaces}</Text> / {l.totalSpaces}
-                </Text>
-              </View>
-              <Bar value={ratio} />
-              <Text style={styles.link}>View map ›</Text>
-            </Card>
-          </Pressable>
-        );
-      })}
-    </ScrollView>
+    <CustomerPage title="Kat dolulukları">
+      <Columns
+        left={
+          <>
+            <Capacity expanded openMap={(id) => go('map', { levelId: id, mode: 'drive' })} />
+            <CityLink compact />
+          </>
+        }
+        right={
+          error ? (
+            <Notice text="Tarife yüklenemedi." retry={refresh} />
+          ) : (
+            <TariffCard tariff={data} currentBand={null} />
+          )
+        }
+      />
+    </CustomerPage>
   );
 }
-
-const styles = StyleSheet.create({
-  head: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: space(3) },
-  name: { fontSize: 18, fontWeight: '700', color: colors.text },
-  count: { fontSize: 18, fontWeight: '700', color: colors.muted },
-  link: { color: colors.green, fontWeight: '600', marginTop: space(3) },
-});

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>İstanbul Otopark Haritası · ParkFlow</title>
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="vendor/maplibre-gl.css" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="vendor/maplibre-gl.js"></script>
+    <script defer src="planner.js"></script>
+    <script defer src="city.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong><i>P</i>ParkFlow</strong>
+      <h1>İstanbul otoparkları</h1>
+      <div class="sync">
+        <span id="status" role="status">İSPARK verileri alınıyor…</span>
+        <button id="refresh" aria-label="Yenile" title="Yenile" data-icon="refresh"></button>
+      </div>
+    </header>
+    <main>
+      <aside>
+        <div class="filters">
+          <div id="modes" role="group" aria-label="Arama türü">
+            <button id="browse" aria-pressed="true">Tüm otoparklar</button>
+            <button id="smart" data-icon="spark" aria-pressed="false">Akıllı öneriler</button>
+          </div>
+          <div id="browse-fields">
+            <label class="search"
+              ><span data-icon="search"></span
+              ><input
+                type="search"
+                id="query"
+                aria-label="Otopark veya ilçe ara"
+                placeholder="Otopark veya ilçe ara"
+                autocomplete="off"
+            /></label>
+            <div class="fields">
+              <select id="district" aria-label="İlçe">
+                <option value="">Tüm ilçeler</option>
+              </select>
+              <select id="type" aria-label="Otopark türü">
+                <option value="">Tüm türler</option>
+              </select>
+            </div>
+            <div class="fields">
+              <button id="available" aria-pressed="false"><span class="dot"></span>Boş yeri olanlar</button>
+              <button id="near" data-icon="locate" aria-pressed="false">Yakınımda</button>
+            </div>
+          </div>
+          <div id="plan-fields" hidden>
+            <form id="destination-form">
+              <label class="search"
+                ><span data-icon="pin"></span
+                ><input
+                  type="search"
+                  id="destination"
+                  placeholder="Nereye gidiyorsunuz?"
+                  aria-label="Hedef adres veya yer adı"
+                  autocomplete="off"
+                  required
+                  minlength="3"
+                  maxlength="120"
+              /></label>
+              <button id="find" data-icon="search" aria-label="Adres ara">Ara</button>
+            </form>
+            <div class="fields">
+              <button id="pick" data-icon="map">Haritadan seç</button>
+              <button id="here" data-icon="locate">Konumum</button>
+            </div>
+            <div id="priorities">
+              <label
+                >Park süresi<select id="hours">
+                  <option value="1">1 saat</option>
+                  <option value="2" selected>2 saat</option>
+                  <option value="3">3 saat</option>
+                  <option value="4">4 saat</option>
+                  <option value="6">6 saat</option>
+                  <option value="8">8 saat</option>
+                  <option value="12">12 saat</option>
+                </select></label
+              >
+              <label
+                >Önceliğim<select id="priority">
+                  <option value="balanced">Dengeli</option>
+                  <option value="walk">En kısa yürüyüş</option>
+                  <option value="price">En düşük ücret</option>
+                  <option value="space">En çok boş yer</option>
+                </select></label
+              >
+            </div>
+          </div>
+          <div class="arrival">
+            <div class="time-label"><b>Varış zamanı</b><span id="timing" role="status"></span></div>
+            <div id="horizons" role="group" aria-label="Varış zamanı">
+              <button data-min="0" aria-pressed="true">Şimdi</button>
+              <button data-min="15" aria-pressed="false">+15 dk</button>
+              <button data-min="30" aria-pressed="false">+30 dk</button>
+              <button data-min="60" aria-pressed="false">+60 dk</button>
+            </div>
+          </div>
+          <p id="sharing" hidden>
+            Adres araması Photon, yürüyüş hesabı OSRM üzerinden yapılır. Hedef koordinatı rota servisine
+            iletilir. ©
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>
+          </p>
+          <p id="notice" role="status"></p>
+        </div>
+        <div class="count">
+          <b id="count" role="status">İSPARK</b><button id="reset">Sıfırla</button
+          ><button id="toggle" data-icon="list">Liste</button>
+        </div>
+        <div id="results" aria-label="Otoparklar"></div>
+        <footer>
+          Kaynak
+          <a href="https://api.ibb.gov.tr/ispark/Park" target="_blank" rel="noopener">İBB · İSPARK</a> · Boş
+          yer bilgisi garantili değildir.
+        </footer>
+      </aside>
+      <section id="stage" aria-label="İstanbul haritası">
+        <div id="map"></div>
+        <div id="tools">
+          <button
+            id="fit"
+            data-icon="fit"
+            title="Sonuçları haritaya sığdır"
+            aria-label="Sonuçları haritaya sığdır"
+          ></button>
+        </div>
+        <div id="key">
+          <span><em></em><b id="legend">Boş yer</b></span
+          ><span><em class="full"></em>Dolu</span><span><em class="group"></em>Tesis sayısı</span>
+        </div>
+        <div id="rank-key" hidden><em></em> Öneri sırası <span></span> Hedef</div>
+        <div id="target-tools">
+          <button id="target" data-icon="pin">Hedef seç</button>
+          <button id="accept" hidden>Merkezi seç</button>
+        </div>
+        <div id="cross" hidden aria-hidden="true">+</div>
+        <div id="problem" hidden></div>
+      </section>
+      <article id="detail" hidden aria-label="Otopark bilgileri">
+        <button id="close" aria-label="Kapat" data-icon="close"></button>
+        <div id="info"></div>
+        <div id="walk-info" hidden></div>
+        <div id="prediction"></div>
+        <div id="more"></div>
+        <a id="directions" target="_blank" rel="noopener noreferrer" data-icon="directions">Yol tarifi al</a>
+      </article>
+    </main>
+  </body>
+</html>

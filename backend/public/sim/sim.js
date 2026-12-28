@@ -7,7 +7,8 @@
 // database, so you can see what the system knows next to what really happened.
 'use strict';
 
-const API = '/api';
+const API = new URL('../api', location.href).pathname;
+const tokenKey = 'pf-op-token:' + API;
 const DEVICE_KEY = new URLSearchParams(location.search).get('key') || 'dev-device-key';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -16,7 +17,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clock = (d = new Date()) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 let token = null;
-try { token = sessionStorage.getItem('pf-op-token'); } catch { /* storage blocked */ }
+try { token = sessionStorage.getItem(tokenKey); } catch { /* storage blocked */ }
 
 async function http(path, { method = 'GET', body, auth = 'device' } = {}) {
   const headers = { 'content-type': 'application/json' };
@@ -530,7 +531,7 @@ $('#reset').addEventListener('click', async () => {
     Object.keys(stats).forEach((k) => { stats[k] = 0; });
     renderStats();
     token = null;
-    try { sessionStorage.removeItem('pf-op-token'); } catch { /* ignore */ }
+    try { sessionStorage.removeItem(tokenKey); } catch { /* ignore */ }
     log('sys', 'Reset', 'database emptied, demo car park recreated');
     await pollState();
   } catch (e) { log('err', 'Reset', e.message); }
@@ -562,7 +563,7 @@ function renderLogins() {
     slot.innerHTML = '';
     if (token) {
       slot.innerHTML = `<div class="note ok">Signed in as operator · <a href="#" class="signout">sign out</a></div>`;
-      $('.signout', slot).addEventListener('click', (e) => { e.preventDefault(); token = null; try { sessionStorage.removeItem('pf-op-token'); } catch { /* ignore */ } renderLogins(); });
+      $('.signout', slot).addEventListener('click', (e) => { e.preventDefault(); token = null; try { sessionStorage.removeItem(tokenKey); } catch { /* ignore */ } renderLogins(); });
       continue;
     }
     const form = $('#login-tpl').content.firstElementChild.cloneNode(true);
@@ -573,7 +574,7 @@ function renderLogins() {
         const r = await http('/auth/login', { method: 'POST', auth: null, body: { email: fd.get('email'), password: fd.get('password') } });
         if (r.user?.role !== 'operator') throw new Error('this account is not an operator');
         token = r.token;
-        try { sessionStorage.setItem('pf-op-token', token); } catch { /* ignore */ }
+        try { sessionStorage.setItem(tokenKey, token); } catch { /* ignore */ }
         renderLogins();
         refreshManual();
       } catch (err) { $('.err', form).textContent = err.message; }

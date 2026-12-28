@@ -18,19 +18,19 @@ export function verifyPassword(password, stored) {
 
 const sign = (payload) => createHmac('sha256', SECRET).update(payload).digest('base64url');
 
-export function issueToken(userId, now = Date.now()) {
-  const payload = Buffer.from(JSON.stringify({ uid: userId, exp: now + TOKEN_TTL_MS })).toString('base64url');
+export function issueToken(userId, now = Date.now(), site = 'mall') {
+  const payload = Buffer.from(JSON.stringify({ uid: userId, site, exp: now + TOKEN_TTL_MS })).toString('base64url');
   return `${payload}.${sign(payload)}`;
 }
 
-export function readToken(token, now = Date.now()) {
+export function readToken(token, now = Date.now(), site = 'mall') {
   const [payload, sig] = String(token ?? '').split('.');
   if (!payload || !sig) return null;
   const expected = sign(payload);
   if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    return data.exp > now ? data.uid : null;
+    return (data.site ?? 'mall') === site && data.exp > now ? data.uid : null;
   } catch {
     return null;
   }
@@ -38,7 +38,7 @@ export function readToken(token, now = Date.now()) {
 
 // Express middleware for driver endpoints.
 export function requireUser(req, res, next) {
-  const uid = readToken(req.get('authorization')?.replace(/^Bearer /, ''));
+  const uid = readToken(req.get('authorization')?.replace(/^Bearer /, ''), Date.now(), req.app.locals.site?.id);
   if (!uid) return res.status(401).json({ error: 'unauthorized' });
   req.userId = uid;
   next();

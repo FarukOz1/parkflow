@@ -16,7 +16,7 @@ export async function applyBay(db, notify, bay, { source, detectedAt = Date.now(
   }
   if (bay.status === 'occupied') {
     // a car without a readable plate: same as a top-down camera (time-based guess)
-    return occupyUnknown(db, notify, { spaceId: bay.space, detectedAt, confidence: bay.confidence });
+    return occupyUnknown(db, notify, { guess: source !== 'live-row', spaceId: bay.space, detectedAt, confidence: bay.confidence });
   }
   return freeSpace(db, notify, { spaceId: bay.space, detectedAt, confidence: bay.confidence });
 }
@@ -34,14 +34,19 @@ export function createSpaceFeed(max = 8) {
   const items = [];
   let nextId = 1;
   return {
+    live: new Map(),
     push(e) {
+      if (e.source === 'live') {
+        const old = items.findIndex(i => i.source === 'live' && i.cameraId === e.cameraId);
+        if (old >= 0) items.splice(old, 1);
+      }
       const item = { id: nextId++, at: new Date().toISOString(), ...e };
       items.unshift(item);
       items.length = Math.min(items.length, max);
       return item;
     },
     list: () => items.slice(),
-    clear() { items.length = 0; },
+    clear() { items.length = 0; this.live = new Map(); },
   };
 }
 

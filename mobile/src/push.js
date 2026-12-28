@@ -46,11 +46,12 @@ export async function registerForPush() {
     await api.setPushToken(token);
     return { token };
   } catch (e) {
-    return { skipped: e.message }; // e.g. Expo Go on Android
+    return { skipped: e instanceof Error ? e.message : String(e) }; // e.g. Expo Go on Android
   }
 }
 
 // Open "My Vehicle" when the driver taps a parking notification.
+/** @param {(data:unknown)=>void} handler */
 export function onNotificationTap(handler) {
   if (Platform.OS === 'web') return () => {};
   const sub = Notifications.addNotificationResponseReceivedListener((response) =>

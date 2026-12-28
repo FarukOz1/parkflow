@@ -1,5 +1,6 @@
 // Operator / staff endpoints (FR10, use case diagram Figure 4.1.2):
 // live occupancy, entry/exit records, and configuring levels, spaces and tariff.
+import { camerasFromLayout } from '../services/vision.js';
 import { Router } from 'express';
 import { requireOperator } from '../services/auth.js';
 import { runRetention } from '../services/privacy.js';
@@ -15,6 +16,34 @@ const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
 export function operatorRouter(db, { notify, gate, readPlate, vision, spaceFeed }) {
   const router = Router();
   router.use(requireOperator(db));
+
+  router.get('/management', (req, res) => {
+    const days = Number(req.query.days ?? 1);
+    if (![1, 7, 30].includes(days)) return res.status(422).json({ error: 'invalid period' });
+    const now = Date.now();
+    const hour = 3600000;
+    const day = 24 * hour;
+    const start = Math.floor((now + 3 * hour) / day) * day - 3 * hour - (days - 1) * day;
+    const interval = days === 1 ? hour : day;
+    const stats = db.sessions.managementStats(start, now, interval);
+    const buckets = Array.from({ length: days === 1 ? 24 : days }, (_, index) => ({
+      at: start + interval * index, entries: 0, exits: 0, fees: 0, stays: 0, parkedMs: 0,
+    }));
+    for (const row of stats.entries) buckets[row.bucket].entries = row.n;
+    for (const { bucket, n, ...totals } of stats.exits) Object.assign(buckets[bucket], totals, { exits: n });
+
+    const cameras = camerasFromLayout(db.layout()).map(({ id }) => {
+      const frame = spaceFeed.live.get(id);
+      return { id, at: frame?.capturedAt ?? null, live: !!frame && now - frame.capturedAt < 15000,
+        review: frame?.bays.filter(b => b.applied.status === 'review').length ?? 0 };
+    });
+    const gateFrame = gate.live();
+    cameras.unshift({ id: 'cam-entry', live: !!gateFrame, at: gate.lastFrameAt?.() ?? null, review: 0 });
+    res.set('Cache-Control', 'no-store').json({
+      now, buckets, cameras, levels: mapView(db,req.app.locals.site),
+      states: Object.fromEntries(db.sessions.countByState().map(row => [row.state, row.n])),
+    });
+  });
 
   router.get('/overview', (_req, res) => {
     const levels = db.levels.listWithCounts();
@@ -43,7 +72,10 @@ export function operatorRouter(db, { notify, gate, readPlate, vision, spaceFeed 
       id: s.id, state: s.state, plate: s.plate ?? '(anonymised)',
       space: s.space_code ? `${s.level_id} · ${s.space_code}` : null,
       entryTime: iso(s.entry_time), parkedTime: iso(s.parked_time), exitTime: iso(s.exit_time),
-      estimatedFee: s.exit_time != null ? s.estimated_fee
+      durationMinutes: s.parked_time == null ? null : Math.max(0,Math.floor(((s.exit_time??now)-s.parked_time)/60000)),
+      paymentStatus: s.payment_status, passedAt: s.passed_at,
+      gateOpen: !s.passed_at && s.valid_until > now,
+      estimatedFee: s.payment_status === 'paid' ? s.amount_minor / 100 : s.exit_time != null ? s.estimated_fee
         : s.parked_time != null && s.space_id ? estimateFee(s.parked_time, now, tariff) : null,
       source: s.entry_source, matchedBy: s.match_method,
     })));
@@ -128,9 +160,14 @@ export function operatorRouter(db, { notify, gate, readPlate, vision, spaceFeed 
 
   // --- Space cameras ------------------------------------------------------------
   // Every space with its plate: "where is which car" for the operator map.
-  router.get('/map', (_req, res) => res.json(mapView(db)));
+  router.get('/map', (req, res) => res.json(mapView(db,req.app.locals.site)));
 
-  router.get('/space-feed', (_req, res) => res.json(spaceFeed.list()));
+  router.get('/space-feed', (_req, res) => {
+    const recent = spaceFeed.list();
+    const missing = [...spaceFeed.live.values()].filter(frame => !recent.includes(frame));
+    res.json([...recent, ...missing].map(frame => frame.source === 'live'
+      ? { ...frame, live: Date.now() - frame.capturedAt < 15000 } : frame));
+  });
 
   // Any photo (space camera frame or an outside image): the vision module finds the
   // space signs and the plates, the results are applied like camera events. Plates
@@ -182,11 +219,20 @@ export function operatorRouter(db, { notify, gate, readPlate, vision, spaceFeed 
   router.post('/manual/exit', manual('exit', async ({ plate }) => {
     const r = await exitByPlate(db, notify, { plate });
     if (r.status === 'invalid') return { httpStatus: 422, error: 'plate does not match the Turkish format (e.g. 34 ABC 123)' };
+    if (r.status === 'use-gate') return { httpStatus: 409, error: 'Use the exit barrier for this visit.' };
     if (r.status === 'not-inside') return { httpStatus: 404, error: `${r.plate} is not inside the car park` };
     return r;
   }));
 
-  router.post('/manual/space', manual('space-status', async ({ spaceId, status }) => {
+  router.post('/manual/space', manual('space-status', async ({ spaceId, status, expected }) => {
+    if (expected) {
+      const current = db.spaces.get(spaceId);
+      const session = db.sessions.openBySpace(spaceId);
+      if (current?.status !== expected.status || iso(current?.status_changed_at) !== expected.since ||
+          (session?.id ?? null) !== expected.sessionId) {
+        return { httpStatus: 409, error: 'space changed since last refresh' };
+      }
+    }
     if (!db.spaces.get(spaceId)) return { httpStatus: 422, error: 'unknown space' };
     if (status === 'free') return freeSpace(db, notify, { spaceId });
     if (status === 'occupied') return occupyUnknown(db, notify, { spaceId });
@@ -211,13 +257,13 @@ export function operatorRouter(db, { notify, gate, readPlate, vision, spaceFeed 
 
 const isInside = (db, plate) => db.sessions.openWithPlates().some((s) => s.plate === plate);
 
-export function mapView(db) {
+export function mapView(db,site) {
   const levels = db.levels.listWithCounts();
   const layout = db.layout();
   return levels.map((l) => ({
     id: l.id, name: l.name, totalSpaces: l.total_spaces, freeSpaces: l.free_spaces ?? 0,
     spaces: layout.filter((s) => s.level_id === l.id).map((s) => ({
-      id: s.id, code: s.code, zone: s.zone, status: s.status, plate: s.plate ?? null,
+      id: s.id, code: s.code, zone: s.zone, kind:site?.dedicated?.[s.id]??'standard', status: s.status, plate: s.plate ?? null,
       sessionId: s.session_id ?? null, state: s.session_state ?? null, matchedBy: s.match_method ?? null,
       since: iso(s.status_changed_at),
     })),

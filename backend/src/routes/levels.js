@@ -1,9 +1,14 @@
+import { guidance } from '../services/guidance.js';
 // Levels and spaces for the Home, Availability and Map screens (FR4, FR5).
 import { Router } from 'express';
 import { publicTariff } from '../services/fee.js';
 
 export function levelsRouter(db) {
   const router = Router();
+
+  router.get('/guidance', (req, res) => {
+    res.set('Cache-Control', 'no-store').json(guidance(db, req.app.locals.site, req.query));
+  });
 
   router.get('/', (_req, res) => {
     res.json(db.levels.listWithCounts().map((l) => ({

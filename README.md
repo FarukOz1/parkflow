@@ -14,10 +14,29 @@ parkflow/
 └── mobile/     React Native + Expo Router – sürücü sekmeleri, kayıt, push, operatör paneli
 ```
 
+## ParkFlow’a giriş
+
+ParkFlow tek Expo uygulamasında iki rol sunar. [Hesap seçimi](http://localhost:8081/login) ekranında rolünüzü, ardından tesisi seçin. Her tesisin kullanıcı ve araç kayıtları ayrıdır. Yerel geliştirmede 8081 Expo önizlemesini, 3000 ise API’yi, haritayı ve 3D sahneyi sunar.
+
+| Bölüm | Kullanım |
+|---|---|
+| **Müşteri hesabı** | Yeni hesap oluşturun veya giriş yapın. **Doluluk** ve **Kat planı** seçili tesisi gösterir. **Aracım** bölümünde tarife, park geçmişi ve aktif kaydın test ödemesi yer alır. **Hesabım** bölümünde plakanızı elle girerek veya fotoğraftan okutarak güncelleyebilirsiniz. |
+| **Operatör yönetimi** | Yetkili operatör hesabıyla giriş yapın. **Saha** ekranında giriş ve park fotoğraflarını yükleyin veya **Giriş-çıkış** formunu açın. **Araçlar** sekmesinde plaka ya da park yeriyle arayın. İçerideki bir araca dokunursanız form otomatik dolar. **Kat planı** ve **Kamera** alt menüdedir. **Raporlar** altında seçili tesiste bugün, son 7 gün veya son 30 gün için hareketleri inceleyin. İşlemler giriş yaptığınız tesisle sınırlıdır. |
+
+### İki hesapla girişten çıkışa
+
+1. Bir cihazda müşteri hesabına girin. İkinci cihazda aynı tesisi seçerek operatör hesabını açın.
+2. Operatör **Saha → Fotoğraf** bölümünden aracın giriş ve park fotoğraflarını yükler. Elle denemek için **Giriş-çıkış** sekmesinde müşteri plakasını girip **Giriş** düğmesine dokunun. **Boş yerlerden seç** ile bir yer belirleyip **Yer ata** ile kaydedin.
+3. Müşteri **Aracım → Plakayla sorgula** ekranında kendi plakasını girer. Giriş saati, park yeri, süre ve ücret kayda göre güncellenir. Ödeme simülasyonunda para çekilmez.
+4. Operatör **Giriş-çıkış → Çıkış** ile kaydı kapatır. Bariyer modu etkinse test ödemesinden sonra çıkış iznini ve geçişi onaylar. Müşteri **Geçmiş parklar** bölümünde giriş ve çıkış saatlerini, yeri ve ücreti görür.
+
+Müşteri ana ekranında **Haritayı aç** İstanbul’daki İSPARK otoparklarını gösterir. Seçili tesiste boş yer aramak için **Boş yerler** bölümünden bir kata dokunun. Plakanızla eşleşen aktif kayıt varsa ana ekranda süre ve ücret görünür. Park yeri belirlendiğinde **Aracıma git · 3D** ile yürüyüş rotasını açabilirsiniz.
+
+Geliştirme ortamında **Müşteri hesabı → Plakayla sorgula · Demo** üzerinden plaka girip **Park bilgilerimi göster** düğmesine basın. İki rolde aynı aracı denemek için operatörle aynı tesisi seçin. Operatör yetkisi müşteri kayıt ekranından verilemez.
+
 ## Simülasyon, park yeri kameraları, manuel sistem, veritabanı (Aralık 2026)
 
-**`ParkFlow-Simulasyon.command`** → tarayıcıda **http://localhost:3000/sim** açılır (backend'in sunduğu tek
-sayfa, ayrıca kurulum yok). Dört sekme:
+**`ParkFlow-Simulasyon.command`** → tarayıcıda **http://localhost:3000/sim** açılır. Bu geliştirme aracı dört sekme içerir.
 
 | Sekme | Ne yapar |
 |---|---|
@@ -62,6 +81,48 @@ Yeni API'ler: `POST /api/events/occupancy` artık `plate` da alır; `GET /api/op
 `POST /api/operator/space-photo`, `POST /api/operator/manual/{entry,park,exit,space}`, `GET /api/operator/actions`,
 `GET /api/operator/db`; simülasyon için `/api/sim/{state,gate,park,leave,scan,reset,db}` (cihaz anahtarıyla).
 
+### İstanbul genelinde otopark arama
+
+**Müşteri hesabı → İstanbul’da otopark bul** ile giriş yapmadan da haritayı açabilirsiniz. Harita ve öneriler Expo ekranında çalışır. İSPARK verisi otopark aramak içindir. Plaka eşleştirme, giriş, çıkış ve ücret yalnızca ParkFlow’a bağlı tesislerde çalışır.
+
+- İBB'nin [İSPARK listesi](https://api.ibb.gov.tr/ispark/Park) ilçe, otopark türü, çalışma saatleri ve boş kapasite bilgilerini sağlar. Tesis seçildiğinde `ParkDetay` servisinden adres ve varsa tarife alınır. Bu kaynak tüm özel otoparkları kapsamaz. Yeşil işaretler boş yer sayısını, lacivert işaretler bir aradaki tesis sayısını gösterir.
+- **Hedef seç** ile gideceğiniz noktayı işaretleyin. **Yakınımda** konum izniyle çalışır ve HTTPS veya localhost gerektirir. Mesafeler tarayıcıda kuş uçuşu hesaplanır. **Yol tarifi al** seçilen otoparkın koordinatlarını Google Maps'e açar. Rezervasyon veya ödeme yapılmaz.
+- Sunucu `/api/city/parks` listesini 60 saniye, `/api/city/parks/:id` ayrıntılarını 5 dakika bellekte tutar. Veri kaynağına ulaşılamazsa son başarılı yanıt en fazla 15 dakika uyarıyla gösterilir. Üstteki saat, ParkFlow'un veriyi aldığı İstanbul saatidir. Sensör güncelleme zamanı farklı olabilir.
+- Harita MapLibre GL JS ile [OpenFreeMap](https://openfreemap.org/) ve OpenStreetMap verilerini kullanır. Harita katmanları internet gerektirir. Üretim için veri sağlayıcıların kullanım koşullarını ve erişim kapasitesini ayrıca doğrulayın.
+
+### Akıllı otopark önerileri
+
+Uygulamadaki İstanbul haritasında **Akıllı öneriler** sekmesine geçin. Örneğin **Taksim Meydanı** yazıp **Ara** düğmesine basın ve doğru adresi seçin. Hedefi haritada işaretleyebilir veya **Konumum** ile bulunduğunuz noktayı hedef olarak kullanabilirsiniz. Varış süresini, park süresini ve önceliğinizi değiştirdiğinizde en fazla üç öneri yenilenir. Her karttan otoparka araçla, otoparktan hedefe yürüyerek yol tarifi açılabilir.
+
+- Sistem 2,3 km çevredeki açık, boş yeri olan ve planlanan çıkışa kadar açık kalacak en yakın 16 tesisi inceler. İleri bir saat seçildiğinde o süreye ait boş yer tahmini gerekir. Güncel veri veya doğrulanabilen yaya rotası yoksa sonuç üretilmez.
+- Otoparktan hedefe yürüyüşü en fazla 30 dakika olan ilk 8 tesis karşılaştırılır. Süre ve mesafe harita üzerindeki yaya ağına dayanır. Gerçek giriş ve çıkışlar, tesisin bildirilen koordinatından farklı olabilir.
+- **Dengeli** sıralamada yürüyüş süresi %45, boş yer sayısı ve kapasiteye oranı %30, karşılaştırmalı ücret %25 ağırlık taşır. Bunlar ilk sürüm için seçilen ayarlardır. **En kısa yürüyüş**, **En düşük ücret** veya **En çok boş yer** seçildiğinde önce o ölçüt, eşitlikte dengeli sıralama kullanılır. Yüzdeler tahmin doğruluğunu göstermez.
+- Standart araç ücretleri seçili süreye karşılık gelen İSPARK tarife diliminden alınır. Örneğin tam iki saat için 1–2 saat diliminin toplamı gösterilir. Belirsiz veya eski ücretler ücretsiz sayılmaz. En düşük ücret sıralamasında bilinen tarifeler önce gelir.
+- `POST /api/city/places` bir `q` metni, `POST /api/city/recommendations` ise `lat`, `lng`, `horizon` (0/15/30/60 dakika), `hours` (1/2/3/4/6/8/12) ve `mode` (balanced/walk/price/space) alır. Yanıtlar tarayıcı önbelleğine yazılmaz.
+- Adresler yalnızca arama gönderildiğinde [Photon](https://github.com/komoot/photon) servisine, hedef ve tesis koordinatları [OSRM](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server) yaya servisine iletilir. Yaya hesapları sunucu belleğinde 10 dakika paylaşılır. Adres ve hedefler ParkFlow veritabanına yazılmaz. Harita verisi © [OpenStreetMap katkıcıları](https://www.openstreetmap.org/copyright).
+- Varsayılan servisler düşük hacimli demo içindir. Ticari kurulumda kendi altyapınızı veya uygun sözleşmeli servisleri kullanın. `PARKFLOW_SEARCH_URL` Photon uyumlu arama adresini, `PARKFLOW_WALK_URL` OSRM uyumlu yaya matrisi adresini (koordinatlardan önceki bölüm, örneğin `https://sunucu.example/table/v1/foot`) belirler.
+
+### Varışta doluluk tahmini
+
+Uygulamadaki İstanbul haritasında **Varış zamanı** bölümünden **+15 dk**, **+30 dk** veya **+60 dk** seçin. Harita, sıralama ve boş yer filtresi seçilen zamana göre değişir. Bir otoparkı açınca kartta güncel boş yer sayısı, üç hedef saatin tahmini ve doluluk yüzdesi görünür. Hedef saatler son tahminin üretildiği İstanbul saatine göre hesaplanır. **Şimdi** ile İSPARK ölçümlerine geri dönebilirsiniz.
+
+- Sunucu çalışırken her beş dakikada bir açık tesislerin geçerli kapasite ve boş yer ölçümlerini `backend/forecast.db` içinde tutar. Veritabanı yolunu `FORECAST_DB` ile değiştirebilirsiniz. Bu iş için plaka, fotoğraf, müşteri veya konum geçmişi kullanılmaz. İlk kurulumda geçmiş yoktur. Kesintisiz veri akışında ilk 15 dakikalık örnekler yaklaşık 15 dakika sonra oluşur. Ölçümler yaklaşık 29 gün, tahminler 7 gün saklanır.
+- Her süre için gerçekleşmiş boş yer değişimleri ayrı öğrenilir. Model, kapasite, tür, boş yer sayısı ve oranı, günün saati, hafta sonu ve son 15 dakikalık değişime göre en yakın 8–24 örneği ağırlıklandırır. Başlangıçta aynı türden benzer otoparkların son bir saatte tamamlanmış örneklerini kullanır. En az üç farklı günde 12 uygun kayıt oluşunca tesisin kendi verilerine geçer. 28 günlük geçmişten benzer saatler ve son iki saat dikkate alınır.
+- **Ön tahmin** başka tesislerden öğrenilen veya kısa süreli eğilimin ileriye uzatıldığı bir değerdir. Doğrudan yeterli örnek oluşunca uzatma biter. Eşleşen ölçümler hedef süreden en fazla 90 saniye sapabilir. Eski veri, doğrulanamayan çalışma saatleri veya kapanıştan sonraki varış için tahmin gösterilmez. En az yedi farklı günden 24 yerel komşu varsa geçmişte boş yer görülen örneklerin ağırlıklı oranı gösterilir. Bu oran rezervasyon veya boş yer garantisi sağlamaz.
+- **Model ve hata ölçümü** son yedi günde gerçekleşen tahminlerin ortalama mutlak hatasını şehir genelinde gösterir. Aynı sonuçlar boş yer sayısının değişmeyeceği varsayımıyla karşılaştırılır. Düşük değer daha iyidir. Kapanan veya kapasitesi değişen tesisin ilgili sonucu puanlanmaz. Veri birikmeden başarı oranı verilmez.
+- `GET /api/city/parks` yanıtındaki `forecast.issuedAt` tahmin zamanını, `forecast.metrics` süre bazında sonuç sayısı ve hataları içerir. `parks[].free` anlık ölçümdür. `parks[].forecast[15|30|60]` tahmini boş yer sayısını ve dayanağını (`city`, `site`, `projection`) veya tahmin yapılamama nedenini verir. Veri güncel değilse üst düzey `forecast` alanı `null` döner.
+
+### Three.js ile 3D kat planı ve rota demosu
+
+- Demo müşteri hesabında **3D kat planı**, kayıtlı sürücüde **Kat planı** ekranını açın. Telefonda **Rota seçenekleri** ile girişi, en kısa sürüşü veya asansöre yakınlığı ve yer türünü seçin. Yeşil bir yere dokunmak hedefi değiştirir. Seçim rezervasyon oluşturmaz. Seçili yer dolarsa aynı filtrelere uyan boş bir alternatif aranır.
+- Plaka sorgusunda doğrulanmış bir yer varsa **Walk to my car · 3D** ile o kattaki asansörden araca yürüyüş rotasını açın. Hedef boşaldığında başka bir araca yaya rotası verilmez.
+- Operatör **Lot** sekmesinden, yönetici **Kat planı** sayfasından araç seçebilir. Plaka, süre ve ücret yalnızca eşleşmiş ziyaret varsa ilgili panelde görünür. Üç boyutlu sahneye plaka, fotoğraf veya oturum anahtarı aktarılmaz.
+- Sürükleyerek döndürün, **Top** ile yukarıdan bakın, **↺** ile başlangıç açısına dönün. WebGL 2 desteği olmayan cihazlarda mobil uygulama 2D plana geçer.
+
+Bu örnek iki sıra (A1–A6, B1–B6), 3 m aralıklı yerler, 21 m koridor ve kat başına 30 m rampa varsayar. Mesafeler koridor üzerindeki yer hizasına kadardır. Kat değiştirirken rampa talimatları metinde, son koridor 3D planda gösterilir. Fiziksel konum takibi yapılmaz. Araç renkleri temsilidir. B2 katında örnek şarj ve erişilebilir alanlar `backend/src/network.js` içinde tanımlıdır. Şarj cihazı durumu veya erişilebilirlik uygunluğu ölçülmez.
+
+Sahne `backend/public/parking3d` dizinindedir. Three.js dosyaları backend tarafından yerel olarak sunulur. Gerçek bir tesise uyarlarken `backend/src/services/guidance.js` ile `scene.js` içindeki geometrinin, gerçek kat planının ve geçiş yönlerinin birlikte güncellenmesi gerekir.
+
 ### Ücretlendirme (İSPARK tarifesi)
 
 Ücret **araç park yerine girdiği anda** başlar (park yeri kamerasının aracı gördüğü an, `parked_time`); kapıdan
@@ -76,7 +137,7 @@ girip yer aramak ücretsizdir. Hiç park etmeden çıkan araç giriş saatinden 
 | 8–12 saat | ₺140 |
 | Tam gün (12–24 saat) | ₺200 |
 
-24 saatten uzun kalışta her tam gün ₺200, kalan süre yine kademelerden (en fazla ₺200). Sürücü *My vehicle*
+24 saatten uzun kalışta her tam gün ₺200, kalan süre yine kademelerden (en fazla ₺200). Sürücü *Aracım*
 ekranında park saatini, park süresini, şu anki ücreti, bir sonraki kademeyi ("₺110 olur, 20:57'de") ve tarife
 tablosunu (bulunduğu kademe işaretli) görür; ana sayfada da şu ana kadarki ücret yazar. Tarife veritabanında
 (`tariffs.bands`) tutulur; operatör `PUT /api/operator/tariff` ile `{"bands":[{"upToMinutes":120,"fee":70},…]}`
@@ -128,7 +189,7 @@ Demo hesaplar (backend seed dosyasındaki test hesapları):
 
 | Rol | E-posta | Şifre |
 |---|---|---|
-| Sürücü | `demo@parkflow.app` | `parkflow123` |
+| Müşteri demosu | `demo@parkflow.app` | `parkflow123` |
 | Operatör | `operator@parkflow.app` | `operator123` |
 
 Telefon ve bilgisayar aynı Wi-Fi'da olmalı. Uygulama backend adresini Expo'nun IP'sinden bulur;
@@ -136,9 +197,9 @@ olmazsa `EXPO_PUBLIC_API_URL=http://<bilgisayar-ip>:3000/api npx expo start`.
 
 ### Sunum için: giriş kamerası kartı
 
-Operatör olarak girin (`operator@parkflow.app`). Panelin en üstündeki **Entry camera** kartında son
+Operatör olarak girin (`operator@parkflow.app`). **Kamera → Giriş kamerası** kartında son
 gelen aracın fotoğrafı, plakanın etrafında yeşil çerçeve, okunan plaka ve süre görünür.
-**Upload car photo** ile bilgisayardan (telefonda **Take photo** ile kameradan) bir araba fotoğrafı
+**Saha → Fotoğraf → Giriş fotoğrafı → Yükle** ile bilgisayardan (telefonda **Fotoğraf çek** ile kameradan) bir araba fotoğrafı
 seçin: plaka okunur, park kaydı açılır ve araç kayıtlı bir sürücüye aitse sürücüye "Welcome to ParkFlow"
 gider. `entry_camera.py` (video / kamera) da fotoğrafı bu karta gönderir.
 
@@ -154,7 +215,7 @@ sadece en yeni kare bellekte tutulur). Kamera yokken test: `entry_camera.py --vi
 
 ### Sürücü: plakayı kamerayla okutma
 
-**My Vehicle → My plate → Scan with camera**: sürücü kendi plakasını telefonla çeker, giriş kapısındaki
+**Hesabım → Kayıtlı plakam → Kamerayla tara**: sürücü kendi plakasını telefonla çeker, giriş kapısındaki
 aynı plaka okuyucu okur, sürücü onaylarsa profildeki plaka değişir (`POST /api/me/plate-scan`,
 `PUT /api/me/plate`). Başka hesabın plakası alınamaz, araç otoparktayken değiştirilemez, fotoğraf saklanmaz.
 

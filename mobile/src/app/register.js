@@ -1,10 +1,11 @@
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../auth';
 import RegisterScreen from '../screens/RegisterScreen';
 
 export default function Register() {
-  const { signIn } = useAuth();
+  const { user, signIn } = useAuth();
+  if (user) return <Redirect href={user.role === 'operator' ? '/operator' : '/'} />;
   return (
     <SafeAreaView style={{ flex: 1 }}>
       <RegisterScreen

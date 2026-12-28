@@ -114,3 +114,16 @@ CREATE TABLE IF NOT EXISTS operator_actions (
 CREATE INDEX IF NOT EXISTS idx_sessions_state ON parking_sessions(state);
 CREATE INDEX IF NOT EXISTS idx_events_space ON occupancy_events(space_id, detected_at);
 CREATE INDEX IF NOT EXISTS idx_space_reads_space ON space_reads(space_id, detected_at);
+
+CREATE TABLE IF NOT EXISTS checkout (
+  session_id INTEGER PRIMARY KEY REFERENCES parking_sessions(id),
+  provider TEXT NOT NULL,
+  reference TEXT NOT NULL UNIQUE,
+  amount_minor INTEGER NOT NULL CHECK(amount_minor >= 0),
+  currency TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('declined','paid')),
+  attempted_at INTEGER NOT NULL,
+  gate_ticket TEXT UNIQUE,
+  valid_until INTEGER,
+  passed_at INTEGER
+);

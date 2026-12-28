@@ -138,7 +138,7 @@ export function simRouter(db, { notify, gate, vision, spaceFeed }) {
   // Start the demo again: empty database, demo car park, demo accounts.
   router.post('/reset', (req, res) => {
     db.wipe();
-    seed(db, { randomOccupancy: req.body?.busy !== false });
+    seed(db, { name: req.app.locals.site?.name, randomOccupancy: req.body?.busy !== false });
     gate.clear?.();
     spaceFeed.clear();
     res.json({ ok: true });

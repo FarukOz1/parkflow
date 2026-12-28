@@ -13,11 +13,11 @@ const CONFIG_DIR = join(here, '../../../vision/config');
 export const DEMO_USER = { email: 'demo@parkflow.app', password: 'parkflow123', name: 'Demo Driver', plate: '34 ABC 123' };
 export const DEMO_OPERATOR = { email: 'operator@parkflow.app', password: 'operator123', name: 'Car Park Staff' };
 
-export function seed(db, { configDir = CONFIG_DIR, randomOccupancy = true } = {}) {
+export function seed(db, { configDir = CONFIG_DIR, randomOccupancy = true, name = 'ParkFlow Demo AVM' } = {}) {
   const sql = db.raw;
   sql.exec('BEGIN');
   try {
-    sql.prepare("INSERT INTO facilities (id, name) VALUES (1, 'ParkFlow Demo AVM')").run();
+    sql.prepare("INSERT INTO facilities (id, name) VALUES (1, ?)").run(name);
     // İSPARK band tariff (services/fee.js); first_hour/hourly only used if the bands are switched off
     sql.prepare('INSERT INTO tariffs (facility_id, first_hour_fee, hourly_fee, currency, bands) VALUES (1, 70, 20, ?, ?)')
       .run('TRY', JSON.stringify(ISPARK_BANDS));

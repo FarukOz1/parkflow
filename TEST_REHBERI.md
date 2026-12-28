@@ -71,9 +71,9 @@ Gerçek kamera olmadığı için:
 
 **B) Uygulamanın içinde (sunumda göstereceğin hali)**
 1. Uygulamada `operator@parkflow.app` / `operator123` ile giriş yap.
-2. En üstteki **Entry camera** kartında **Upload car photo** → bir araba fotoğrafı seç.
-3. Görmen gerekenler: fotoğraf + yeşil çerçeve, okunan plaka, "read in … ms", durum etiketi
-   (**Entered** / **Already inside** / **No plate found**), "registered driver" veya "guest vehicle".
+2. **Saha → Fotoğraf** ekranında **Giriş fotoğrafı → Yükle** ile bir araç fotoğrafı seç.
+3. Plaka okunduğunda ekranda giriş durumu ve kayıtlı müşteri ya da misafir bilgisi görünür.
+4. **Park fotoğrafı → Yükle** ile aynı aracın park görüntüsünü seç. Kat belirsizse uygun park yerini seçerek onayla.
 
 **C) Canlı giriş kamerası: iPhone kapı kamerası olarak (sunumun en etkileyici kısmı)**
 
@@ -86,7 +86,7 @@ Deneme:
 2. iPhone'u kilitle, Mac'in yakınına **yatay ve sabit** koy (bir bardağa/kitaba yaslamak yeterli).
 3. `ParkFlow-Giris-Kamerasi.command`'a çift tıkla. Listede iPhone'un "<isim> Kamerası  ← iPhone" olarak görünmeli.
    İlk seferde macOS kamera izni sorar → **İzin Ver** (sonra dosyayı tekrar aç).
-4. Operatör panelindeki **Entry camera** kartında kırmızı **LIVE CAMERA** yazısı ve iPhone'un canlı görüntüsü çıkar.
+4. Operatör panelindeki **Kamera → Giriş kamerası** kartında yeşil **CANLI** yazısı ve iPhone'un canlı görüntüsü çıkar.
 5. Bir plakayı (gerçek araba ya da ekranda/kâğıtta plaka fotoğrafı) kameraya 1-2 saniye göster:
    görüntüde yeşil çerçeve belirir, plaka **Last vehicle at the gate** altında **Entered** olarak düşer.
    Plaka kayıtlı bir sürücünün plakasıysa, o sürücünün uygulamasında araç "girdi" görünür.
@@ -170,14 +170,16 @@ Testler sırayla yapılırsa birbirini takip eder. Her satırın sonundaki kutuy
 ### Operatör
 | # | Ne yap | Ne görmelisin | ✓ |
 |---|---|---|---|
-| O1 | `operator@parkflow.app` / `operator123` ile giriş | Live status: Free, Occupancy, Inside, To confirm | ☐ |
-| O2 | **Upload car photo** ile plakası net bir fotoğraf | Yeşil çerçeve + plaka + **Entered** | ☐ |
-| O3 | Aynı fotoğrafı tekrar yükle | **Already inside** (aynı araç iki kez girmez) | ☐ |
-| O4 | Plakasız bir fotoğraf (manzara vb.) yükle | **No plate found** | ☐ |
-| O5 | Küçük resimlere tıkla | Önceki girişler büyük görünür | ☐ |
-| O6 | **Vehicles inside / Exited** sekmeleri | Plaka, giriş saati, yer, durum; çıkanlarda ücret | ☐ |
-| O8 | `ParkFlow-Giris-Kamerasi.command` ile iPhone kamerasına bir plaka göster | **LIVE CAMERA** görüntüsü, plaka yeşil çerçevede, **Entered** | ☐ |
-| O7 | Bana **"trafik başlat"** de | Kat çubukları ve "Camera events" canlı değişir | ☐ |
+| O1 | Operatör hesabıyla giriş yap | Saha ekranında tesis, boş yer, doluluk, içerideki ve onay bekleyen araç sayısı | ☐ |
+| O2 | **Fotoğraf → Giriş fotoğrafı → Yükle** ile net plakalı bir görüntü seç | Önizleme, plaka ve giriş bilgisi | ☐ |
+| O3 | Aynı fotoğrafı tekrar yükle | **Zaten içeride** görünür. İkinci giriş oluşmaz. | ☐ |
+| O4 | Plakasız bir fotoğraf yükle | **Plaka okunamadı** | ☐ |
+| O5 | **Kamera** sekmesinde küçük resimlere dokun | Önceki girişler büyük görünür | ☐ |
+| O6 | **Araçlar** sekmesinde plakayı boşluksuz ara, içerideki aracı seç | **Giriş-çıkış** ekranına plaka ve varsa park yeri aktarılır. | ☐ |
+| O7 | **Giriş-çıkış → Boş yerlerden seç → Yer ata** | Park yeri araç kartına ve kat planına yansır. | ☐ |
+| O8 | Giriş kamerasını başlatıp plaka göster | Kamera ekranında canlı görüntü ve okunan plaka | ☐ |
+| O9 | **Çıkış** yapıp **Araçlar → Çıkış yapanlar** bölümüne geç | Çıkış saati ve hesaplanan ücret | ☐ |
+| O10 | **Raporlar** ekranında dönemi değiştir | Giriş, çıkış, ücret ve ortalama süre yeni dönemi gösterir. | ☐ |
 
 ### Sistem (hızlı kontrol)
 | # | Ne yap | Ne görmelisin | ✓ |

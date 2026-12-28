@@ -7,6 +7,7 @@ export function createGateFeed(max = 8) {
   let nextId = 1;
   let live = null;            // newest preview frame of a live gate camera
   return {
+    lastFrameAt: () => live?.at ?? null,
     setLive(image) { live = { image, at: Date.now() }; },
     /** newest live preview if the camera sent one in the last `maxAgeMs`, else null */
     live(maxAgeMs = 4000) {

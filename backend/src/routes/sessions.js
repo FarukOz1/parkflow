@@ -1,4 +1,5 @@
 // Driver's own parking sessions (FR6, FR7, FR9) and the one-tap confirmation (WP4).
+import { receipt } from './checkout.js';
 import { canLookup } from './auth.js';
 import { normalizePlate } from '../services/plate.js';
 import { Router } from 'express';
@@ -31,7 +32,9 @@ export function sessionsRouter(db) {
     const tariff = db.tariffs.forFacility(s.facility_id);
     const now = Date.now();
     // the fee clock starts when the car is parked in a space, not at the gate
-    const parked = s.parked_time != null && s.space_id != null;
+    const payment = receipt(db.checkout.get(s.id));
+    const paid = payment?.status === 'paid';
+    const parked = s.parked_time != null && (s.space_id != null || payment != null || (db.barrierMode && s.state === 'PARKED'));
     const f = parked ? feeDetails(s.parked_time, now, tariff) : null;
     res.json({
       session: {
@@ -42,11 +45,12 @@ export function sessionsRouter(db) {
         entryTime: new Date(s.entry_time).toISOString(),
         parkedTime: parked ? new Date(s.parked_time).toISOString() : null,
         durationMinutes: parked ? f.minutes : 0,
-        estimatedFee: parked ? f.fee : null,
+        payment, sandbox: process.env.NODE_ENV !== 'production',
+        estimatedFee: paid ? payment.amount : parked ? f.fee : null,
         feeBand: f?.band ?? null,
         nextFee: f?.nextFee ?? null,
-        nextFeeAt: f?.nextAt ? new Date(f.nextAt).toISOString() : null,
-        currency: tariff.currency,
+        nextFeeAt: !paid && f?.nextAt ? new Date(f.nextAt).toISOString() : null,
+        currency: paid ? payment.currency : tariff.currency,
         tariff: publicTariff(tariff),
       },
     });
@@ -59,7 +63,7 @@ export function sessionsRouter(db) {
       space: s.space_code ? `${s.level_id} · ${s.space_code}` : null,
       entryTime: new Date(s.entry_time).toISOString(),
       exitTime: s.exit_time ? new Date(s.exit_time).toISOString() : null,
-      estimatedFee: s.estimated_fee,
+      payment: receipt(db.checkout.get(s.id)), estimatedFee: s.estimated_fee,
     })));
   });
 
@@ -67,6 +71,7 @@ export function sessionsRouter(db) {
   router.post('/:id/confirm', (req, res) => {
     const s = db.sessions.activeForUser(req.userId);
     if (!s || String(s.id) !== req.params.id) return res.status(404).json({ error: 'session not found' });
+    if (db.checkout.get(s.id)) return res.status(409).json({ error: 'Checkout already started' });
     const spaceId = req.body?.spaceId ?? s.space_id;
     if (!db.spaces.get(spaceId)) return res.status(422).json({ error: 'unknown space' });
     db.sessions.confirm(s.id, spaceId);

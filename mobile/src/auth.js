@@ -7,6 +7,7 @@ import { setToken } from './api/client';
 /** @typedef {{user: User | null, signIn: (token:string, user:User) => void, signOut: () => void}} Auth */
 const AuthContext = createContext(/** @type {Auth | null} */ (null));
 
+/** @param {{children:import("react").ReactNode}} props */
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(/** @type {User | null} */ (null));
   const value = useMemo(() => ({

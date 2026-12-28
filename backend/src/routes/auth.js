@@ -16,7 +16,7 @@ export function authRouter(db) {
     if (!user || !password || !verifyPassword(String(password), user.password_hash)) {
       return res.status(401).json({ error: 'invalid email or password' });
     }
-    res.json({ token: issueToken(user.id), user: publicUser(user) });
+    res.json({ token: issueToken(user.id, Date.now(), req.app.locals.site?.id), user: publicUser(user) });
   });
 
   // Driver sign-up with the plate of their car, so the system can link the
@@ -38,7 +38,7 @@ export function authRouter(db) {
       db.vehicles.claim(plate, Number(lastInsertRowid));
       return db.users.get(Number(lastInsertRowid));
     });
-    res.status(201).json({ token: issueToken(user.id), user: publicUser(user) });
+    res.status(201).json({ token: issueToken(user.id, Date.now(), req.app.locals.site?.id), user: publicUser(user) });
   });
 
   return router;

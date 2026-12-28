@@ -18,7 +18,7 @@ class Publisher:
         self.base_url = (base_url or os.environ.get("PARKFLOW_API", "http://localhost:3000/api")).rstrip("/")
         self.device_key = device_key or os.environ.get("DEVICE_KEY", "dev-device-key")
 
-    def _post(self, path: str, body: dict) -> dict:
+    def _post(self, path: str, body: dict, timeout: int = 5) -> dict:
         req = urllib.request.Request(
             f"{self.base_url}{path}",
             data=json.dumps(body).encode(),
@@ -26,7 +26,7 @@ class Publisher:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=5) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 raw = r.read()
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
@@ -41,6 +41,12 @@ class Publisher:
         if ms is not None:
             body["ms"] = round(ms)
         return self._post("/events/entry", body)
+
+    def row_frame(self, camera_id: str, jpeg: bytes, captured_at: int) -> dict:
+        return self._post("/events/row-frame", {
+            "cameraId": camera_id, "capturedAt": captured_at,
+            "image": base64.b64encode(jpeg).decode(),
+        }, timeout=35)
 
     def gate_frame(self, image_jpeg: bytes) -> dict:
         """Live preview of the gate camera for the operator panel (only the newest is kept)."""

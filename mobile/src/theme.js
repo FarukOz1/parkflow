@@ -1,18 +1,19 @@
-// Light theme, green accents, rounded components (report §2.3, §4.1 UI design).
+// Shared surfaces, text and action colors. Green also indicates available spaces.
 export const colors = {
-  bg: '#F4F7F5',
+  bg: '#F1F5FA',
   card: '#FFFFFF',
-  text: '#14231B',
-  muted: '#6B7A72',
-  line: '#E2E8E4',
-  green: '#16A34A',
-  greenSoft: '#DCFCE7',
-  greenDark: '#0F7A37',
-  occupied: '#CBD5D0',
-  amber: '#D97706',
-  amberSoft: '#FEF3C7',
-  red: '#DC2626',
+  text: '#102342',
+  muted: '#526581',
+  line: '#D7E1ED',
+  green: '#00796F',
+  greenDark: '#00675F',
+  greenSoft: '#DDF8F2',
+  mint: '#60E7CF',
+  occupied: '#CAD5E4',
+  amber: '#945400',
+  amberSoft: '#FFF2D6',
+  red: '#BF2B42',
 };
-
-export const radius = { sm: 10, md: 16, lg: 24 };
+export const radius = { sm: 10, md: 13, lg: 20 };
+/** @param {number} n */
 export const space = (n) => n * 4;

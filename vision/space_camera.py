@@ -442,7 +442,7 @@ def annotate(frame, result: dict, max_width: int = 1280, quality: int = 82) -> b
 def public(result: dict) -> dict:
     """JSON-safe result (no numpy types, no internal fields)."""
     return {
-        "bays": [{"space": b["space"], "status": b["status"], "plate": b["plate"], "confidence": b["confidence"]}
+        "bays": [{"space": b["space"], "status": b["status"], "plate": b["plate"], "confidence": b["confidence"], "signRead": bool(b.get("sign"))}
                  for b in result["bays"]],
         "unassigned": [{k: u[k] for k in ("plate", "spaceCode") if k in u} for u in result["unassigned"]],
         "floorCodes": [m["space"] for m in result.get("floorMarks", [])],

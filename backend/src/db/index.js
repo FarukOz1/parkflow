@@ -35,6 +35,7 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
 
   const db = {
     raw: sql,
+    barrierMode: process.env.NODE_ENV !== 'production' && process.env.PARKFLOW_EXIT_MODE === 'barrier',
 
     transaction(fn) {
       sql.exec('BEGIN');
@@ -133,7 +134,40 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
       release: (plate, userId) => run('UPDATE vehicles SET user_id = NULL WHERE plate = ? AND user_id = ?', plate, userId),
     },
 
+    checkout: {
+      get: id => one('SELECT * FROM checkout WHERE session_id = ?', id),
+      byTicket: ticket => one(`SELECT c.*, v.plate FROM checkout c
+        JOIN parking_sessions ps ON ps.id=c.session_id JOIN vehicles v ON v.id=ps.vehicle_id
+        WHERE c.gate_ticket=?`, ticket),
+      record(id, payment) {
+        run(`INSERT INTO checkout(session_id, provider, reference, amount_minor, currency, status, attempted_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(session_id) DO UPDATE SET provider=excluded.provider, reference=excluded.reference,
+          amount_minor=excluded.amount_minor, currency=excluded.currency, status=excluded.status,
+          attempted_at=excluded.attempted_at WHERE checkout.status='declined'`,
+          id, payment.provider, payment.reference, payment.amountMinor, payment.currency,
+          payment.status, payment.at);
+      },
+      authorize: (id, ticket, expires) => run(
+        'UPDATE checkout SET gate_ticket=?, valid_until=? WHERE session_id=?', ticket, expires, id),
+      passed: (id, now) => run('UPDATE checkout SET passed_at=? WHERE session_id=?', now, id),
+    },
+
     sessions: {
+      // Istanbul uses UTC+3 throughout the reporting window.
+      managementStats(start, end, interval) {
+        const entries = all(`
+          SELECT CAST((entry_time - ?) / ? AS INTEGER) AS bucket, COUNT(*) AS n
+          FROM parking_sessions WHERE entry_time BETWEEN ? AND ? GROUP BY bucket`,
+          start, interval, start, end);
+        const exits = all(`
+          SELECT CAST((exit_time - ?) / ? AS INTEGER) AS bucket, COUNT(*) AS n,
+                 COALESCE(SUM(estimated_fee), 0) AS fees,
+                 COALESCE(SUM(exit_time - parked_time), 0) AS parkedMs, COUNT(parked_time) AS stays
+          FROM parking_sessions WHERE exit_time BETWEEN ? AND ? GROUP BY bucket`,
+          start, interval, start, end);
+        return { entries, exits };
+      },
       get: (id) => one('SELECT * FROM parking_sessions WHERE id = ?', id),
       openForVehicle: (vehicleId) =>
         one("SELECT * FROM parking_sessions WHERE vehicle_id = ? AND state != 'CLOSED'", vehicleId),
@@ -156,6 +190,7 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
         run("UPDATE parking_sessions SET space_id = ?, state = 'PARKED', match_method = 'driver' WHERE id = ?", spaceId, id),
       // A space camera showed that another car is in this space: the earlier
       // (time-based) match was wrong, the session waits for its real space again.
+      leaveBay: id => run('UPDATE parking_sessions SET space_id=NULL WHERE id=?', id),
       unpark: (id) =>
         run("UPDATE parking_sessions SET space_id = NULL, state = 'ENTERED', parked_time = NULL, match_method = NULL WHERE id = ?", id),
       setVehicle: (id, vehicleId) => run('UPDATE parking_sessions SET vehicle_id = ? WHERE id = ?', vehicleId, id),
@@ -189,9 +224,10 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
       // Operator view. Plates are visible to authorised staff only (NFR4).
       list: ({ state, limit = 100 }) => all(`
         SELECT ps.id, ps.state, ps.entry_time, ps.parked_time, ps.exit_time, ps.estimated_fee, ps.space_id,
-               ps.entry_source, ps.match_method,
+               ps.entry_source, ps.match_method, pay.status AS payment_status, pay.amount_minor, pay.passed_at, pay.valid_until,
                v.plate, s.code AS space_code, s.level_id
         FROM parking_sessions ps
+        LEFT JOIN checkout pay ON pay.session_id = ps.id
         LEFT JOIN vehicles v ON v.id = ps.vehicle_id
         LEFT JOIN spaces s ON s.id = ps.space_id
         WHERE (? IS NULL AND ps.state != 'CLOSED') OR ps.state = ?
@@ -231,7 +267,7 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
     inspect(limit = 8) {
       const tables = all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
         .map((t) => t.name);
-      const hidden = { users: ['password_hash', 'push_token'] };
+      const hidden = { checkout: ['gate_ticket'], users: ['password_hash', 'push_token'] };
       return tables.map((name) => {
         const cols = all(`PRAGMA table_info(${name})`).map((c) => c.name).filter((c) => !(hidden[name] ?? []).includes(c));
         const order = cols.includes('id') ? 'ORDER BY id DESC' : '';
@@ -247,7 +283,7 @@ export function createDb(file = process.env.DB_FILE ?? join(here, '../../parkflo
     // Demo reset: empty every table (the caller seeds again).
     wipe() {
       sql.exec('PRAGMA foreign_keys = OFF');
-      for (const t of ['operator_actions', 'space_reads', 'entry_events', 'occupancy_events', 'parking_sessions',
+      for (const t of ['checkout', 'operator_actions', 'space_reads', 'entry_events', 'occupancy_events', 'parking_sessions',
         'vehicles', 'users', 'spaces', 'cameras', 'levels', 'tariffs', 'facilities']) sql.exec(`DELETE FROM ${t}`);
       sql.exec('PRAGMA foreign_keys = ON');
     },

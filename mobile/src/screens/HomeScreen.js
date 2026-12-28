@@ -1,78 +1,107 @@
-// Home Dashboard (Figure 4.1.6): free spaces at a glance + my car shortcut.
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { router } from 'expo-router';
+import { Button } from '../components/ui';
+import { View, Text, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { usePolling } from '../hooks/usePolling';
-import { Bar, Card, ErrorNote, Title } from '../components/ui';
-import { formatDuration, formatMoney } from '../format';
-import { colors, space } from '../theme';
+import { CustomerPage, Columns, c, Notice, Section } from '../components/Customer';
+import { Icon, Tap } from '../components/Design';
+import CityLink from '../components/CityLink';
+import Capacity from '../components/Capacity';
+import ParkingTicket, { Plate } from '../components/ParkingTicket';
+import { colors } from '../theme';
 
-export default function HomeScreen({ user, go, onSignOut }) {
-  const { data: levels, error } = usePolling(api.levels);
-  const { data: active } = usePolling(api.activeSession);
-  const free = levels?.reduce((n, l) => n + l.freeSpaces, 0) ?? 0;
-  const total = levels?.reduce((n, l) => n + l.totalSpaces, 0) ?? 0;
-  const session = active?.session;
-
+/** @param {{go:typeof import('../navigation').go,onSignOut:()=>void}} props */
+export default function HomeScreen({ go, onSignOut }) {
+  const { data, error, refresh } = usePolling(api.activeSession);
+  const session = /** @type {{session:import('../components/ParkingTicket').Visit|null}|null} */ (data)
+    ?.session;
+  const map = (/** @type {string} */ id) => go('map', { levelId: id, mode: 'drive' });
+  const card = error ? (
+    <Notice text="Park kaydı alınamadı." retry={refresh} />
+  ) : !data ? (
+    <Notice text="Park kaydı kontrol ediliyor…" />
+  ) : session ? (
+    <ParkingTicket
+      key={session.id}
+      visit={session}
+      refresh={refresh}
+      openMap={() => go('map', { levelId: session.space?.levelId, mode: 'walk' })}
+      onDetails={() => go('vehicle')}
+    />
+  ) : (
+    <SavedCar go={go} />
+  );
   return (
-    <ScrollView contentContainerStyle={styles.pad}>
-      <Pressable onPress={onSignOut} style={styles.signOut} accessibilityRole="button">
-        <Text style={styles.signOutText}>Sign out</Text>
-      </Pressable>
-      <Title sub="ParkFlow Demo AVM">Hello, {user.name.split(' ')[0]}</Title>
-      <ErrorNote error={error} />
-
-      <Card style={styles.hero}>
-        <Text style={styles.heroLabel}>Free spaces now</Text>
-        <Text style={styles.heroNum}>{levels ? free : '–'}<Text style={styles.heroOf}> / {total}</Text></Text>
-        <Bar value={total ? free / total : 0} />
-      </Card>
-
-      <Pressable onPress={() => go('vehicle')}>
-        <Card>
-          <Text style={styles.label}>My vehicle</Text>
-          {session?.space ? (
+    <CustomerPage onSignOut={onSignOut}>
+      <View style={c.stack}>
+        {!session && <CityLink />}
+        <Columns
+          left={card}
+          right={
             <>
-              <Text style={styles.big}>{session.space.levelId} · {session.space.code}</Text>
-              <Text style={styles.muted}>
-                {session.plate} · parked {formatDuration(session.durationMinutes)}
-                {session.estimatedFee != null ? ` · ${formatMoney(session.estimatedFee, session.currency)} so far` : ''}
-              </Text>
+              <Capacity openMap={map} />
+              {!!session && <CityLink compact />}
             </>
-          ) : session ? (
-            <Text style={styles.muted}>{session.plate} entered – looking for your space…</Text>
-          ) : (
-            <Text style={styles.muted}>No active parking. Your space will appear here automatically.</Text>
-          )}
-        </Card>
-      </Pressable>
-
-      <Text style={styles.section}>Levels</Text>
-      {levels?.map((l) => (
-        <Pressable key={l.id} onPress={() => go('map', { levelId: l.id })}>
-          <Card style={styles.row}>
-            <Text style={styles.levelName}>{l.name}</Text>
-            <Text style={[styles.levelFree, l.freeSpaces === 0 && { color: colors.red }]}>{l.freeSpaces} free</Text>
-          </Card>
-        </Pressable>
-      ))}
-    </ScrollView>
+          }
+        />
+      </View>
+    </CustomerPage>
   );
 }
 
-const styles = StyleSheet.create({
-  pad: { padding: space(5) },
-  signOut: { position: 'absolute', right: space(5), top: space(6), zIndex: 1 },
-  signOutText: { color: colors.muted, fontWeight: '600' },
-  hero: { backgroundColor: colors.greenSoft },
-  heroLabel: { color: colors.greenDark, fontWeight: '600' },
-  heroNum: { fontSize: 56, fontWeight: '800', color: colors.greenDark, marginVertical: space(1) },
-  heroOf: { fontSize: 22, fontWeight: '600', color: colors.muted },
-  label: { color: colors.muted, fontWeight: '600', marginBottom: space(1) },
-  big: { fontSize: 28, fontWeight: '800', color: colors.text },
-  muted: { color: colors.muted, marginTop: space(1) },
-  section: { fontSize: 18, fontWeight: '700', color: colors.text, marginVertical: space(2) },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: space(4) },
-  levelName: { fontSize: 17, fontWeight: '600', color: colors.text },
-  levelFree: { fontSize: 17, fontWeight: '700', color: colors.green },
+/** @param {{go:typeof import('../navigation').go}} props */
+export function SavedCar({ go }) {
+  const { data, error, refresh } = usePolling(api.me, 6000);
+  const plate = /** @type {{vehicles:{plate:string}[]}|null} */ (data)?.vehicles[0]?.plate;
+  return (
+    <View style={c.panel}>
+      <Section glyph="car" title="Aracım" />
+      {error ? (
+        <Notice text="Plaka bilgisi alınamadı." retry={refresh} />
+      ) : (
+        <>
+          <View style={s.vehicle}>
+            {plate ? (
+              <Plate plate={plate} />
+            ) : (
+              <Text style={c.strong}>{data ? 'Kayıtlı plaka yok' : 'Yükleniyor…'}</Text>
+            )}
+            <Text style={c.muted}>
+              {plate
+                ? 'Aktif park kaydınız yok. Park ettiğinizde yeriniz ve ücretiniz burada görünecek.'
+                : 'Plakanızı Hesabım bölümünden yönetebilirsiniz.'}
+            </Text>
+          </View>
+          <Button
+            label="Plakayla sorgula"
+            kind="secondary"
+            icon="search"
+            onPress={() => router.push('/plaka')}
+          />
+          <Tap style={s.link} onPress={() => go(plate ? 'vehicle' : 'account')}>
+            <Text style={c.action}>{plate ? 'Tarife ve park geçmişi' : 'Plakamı yönet'}</Text>
+            <Icon name="arrow" size={19} />
+          </Tap>
+        </>
+      )}
+    </View>
+  );
+}
+const s = StyleSheet.create({
+  vehicle: {
+    paddingHorizontal: 15,
+    paddingVertical: 14,
+    backgroundColor: '#F1F6FA',
+    borderRadius: 14,
+    gap: 10,
+  },
+  link: {
+    flexDirection: 'row',
+    minHeight: 45,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    borderColor: colors.line,
+    paddingTop: 7,
+  },
 });
-

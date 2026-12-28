@@ -61,7 +61,7 @@ function closeSession(db, session, at) {
 /**
  * A car with a known plate is standing in a space.
  * @param {{spaceId:string, plate:string, detectedAt?:number, confidence?:number, source:string}} p
- * source: 'space-camera' | 'upload' | 'manual' | 'simulation'
+ * source: 'space-camera' | 'live-row' | 'upload' | 'manual' | 'simulation'
  */
 export async function parkByPlate(db, notify, { spaceId, plate: raw, detectedAt = Date.now(), confidence = null, source }) {
   const plateRead = normalizePlate(raw);
@@ -71,7 +71,10 @@ export async function parkByPlate(db, notify, { spaceId, plate: raw, detectedAt 
   const method = source === 'manual' ? 'manual' : 'plate';
 
   const r = db.transaction(() => {
-    const { session: found, corrected } = resolvePlate(db.sessions.openWithPlates(), plateRead);
+    const open = db.sessions.openWithPlates().filter(s => s.plate === plateRead || !db.checkout.get(s.id));
+    const { session: found, corrected } = source === 'live-row'
+      ? { session: open.find(s => s.plate === plateRead), corrected: false }
+      : resolvePlate(open, plateRead);
     let plate = found?.plate ?? plateRead;
     let session = found;
     // Gate and space camera disagree by one character. If the space camera's
@@ -98,7 +101,8 @@ export async function parkByPlate(db, notify, { spaceId, plate: raw, detectedAt 
     const other = db.sessions.openBySpace(spaceId);
     let replaced = null;
     if (other && other.id !== session.id) {
-      db.sessions.unpark(other.id);
+      if (db.checkout.get(other.id)) db.sessions.leaveBay(other.id);
+      else db.sessions.unpark(other.id);
       replaced = other.id;
     }
     // the car was linked to another space before: it is not there any more
@@ -125,11 +129,11 @@ export async function parkByPlate(db, notify, { spaceId, plate: raw, detectedAt 
 }
 
 /** Space occupied, plate unknown: time-based guess (UNCONFIRMED if two cars fit). */
-export async function occupyUnknown(db, notify, { spaceId, detectedAt = Date.now(), confidence = null }) {
+export async function occupyUnknown(db, notify, { spaceId, detectedAt = Date.now(), confidence = null, guess = true }) {
   const space = db.spaces.get(spaceId);
   if (!space) return { status: 'unknown-space' };
   if (!markSpace(db, spaceId, 'occupied', confidence, detectedAt)) return { status: 'unchanged', spaceId };
-  const match = findBestSession(db, spaceId, detectedAt);
+  const match = guess && findBestSession(db, spaceId, detectedAt);
   if (!match) return { status: 'occupied', spaceId, matched: null };
   const state = match.confirmed ? 'PARKED' : 'UNCONFIRMED';
   db.sessions.park(match.session.id, spaceId, state, detectedAt, 'time');
@@ -149,6 +153,10 @@ export async function freeSpace(db, notify, { spaceId, detectedAt = Date.now(), 
   if (!markSpace(db, spaceId, 'free', confidence, detectedAt)) return { status: 'unchanged', spaceId };
   const session = db.sessions.openBySpace(spaceId);
   if (!session) return { status: 'free', spaceId, closed: null };
+  if ((db.barrierMode && session.state === 'PARKED') || db.checkout.get(session.id)) {
+    db.sessions.leaveBay(session.id);
+    return { status: 'free', spaceId, closed: null, awaitingGate: true };
+  }
   const { fee, currency } = closeSession(db, session, detectedAt);
   await notify(session.user_id, 'Have a safe trip', `You left ${space.code}. Estimated fee: ${fee} ${currency}.`,
     { sessionId: session.id });
@@ -161,6 +169,7 @@ export async function exitByPlate(db, notify, { plate: raw, at = Date.now() }) {
   if (!plate) return { status: 'invalid' };
   const session = db.sessions.openWithPlates().find((s) => s.plate === plate);
   if (!session) return { status: 'not-inside', plate };
+  if ((db.barrierMode && session.state === 'PARKED') || db.checkout.get(session.id)) return { status: 'use-gate', plate };
   if (session.space_id && db.sessions.openBySpace(session.space_id)?.id === session.id) {
     const r = await freeSpace(db, notify, { spaceId: session.space_id, detectedAt: at });
     if (r.closed) return { status: 'exited', plate, spaceId: session.space_id, ...r.closed };
